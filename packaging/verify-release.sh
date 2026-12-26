@@ -17,7 +17,8 @@ api="repos/$GITHUB_REPOSITORY"
 # Compare the API's own representation of the tag, including a null head_branch.
 ref=$(gh api "$api/actions/runs/$GITHUB_RUN_ID" |
   jq -ce --arg sha "$GITHUB_SHA" 'select(.head_sha == $sha and .event == "push") | {head_branch}')
-deadline=$((SECONDS + 1800))
+# The source gate has a 90-minute budget of its own.
+deadline=$((SECONDS + 5400))
 while :; do
   checks=$(
     gh api --paginate "$api/actions/runs?event=push&head_sha=$GITHUB_SHA&per_page=100" |

@@ -44,6 +44,13 @@ reject() {
   test "$code" = 1
   grep -F "$expected" result.log
 }
+cat > missing-operand.sev <<'SEV'
+modulo missing_operand
+campo inicio() -> Num ::
+  devolve sys_num_mod(42)
+fecha
+SEV
+reject 'missing syscall argument' run missing-operand.sev
 reject SV-FONTE-VAZIA check empty.sev
 reject SV-FONTE-VAZIA check empty.pkg
 reject SV-FONTE-AUSENTE check missing.sev

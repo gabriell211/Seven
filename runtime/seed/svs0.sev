@@ -309,7 +309,15 @@ fecha
 
 campo seed_emite_svbc0(estado: EstadoSeed) -> Resultado<Nada, Falha> ::
   guarda unidade := valor_seed_unidade(sys_lista_pop(estado.pilha))
-  lista_coloca(estado.pilha, SeedBytes(emitir_svbc0(unidade)))
+  // O emissor devolve seven0.primitives.Bytes. A pilha guarda std.mem.bytes.Bytes.
+  guarda emitido := emitir_svbc0(unidade)
+  guarda imagem := bytes_novo()
+  solta indice: U64 := 0
+  gira indice < emitido.tamanho ::
+    bytes_coloca_byte(imagem, sys_bytes_pega(emitido, indice))
+    vira indice := indice + 1
+  fecha
+  lista_coloca(estado.pilha, SeedBytes(imagem))
   devolve Valor(nulo)
 fecha
 

@@ -1,49 +1,34 @@
-# Bootstrap da Seven
+# Bootstrap da Seven 1.0
 
-## Objetivo
+A [ação canônica](../.github/actions/self-hosted-seven/action.yml) reconstrói o
+compilador a partir de uma imagem mínima em [bootstrap/seed/v2](../bootstrap/seed/v2).
+O [host Genesis](../bootstrap/host/v2) executa o bytecode e fornece as
+primitivas da plataforma. O código do compilador fica em `compiler0/` e `compiler/`.
 
-Seven precisa nascer sem transformar outra linguagem em identidade oficial do projeto.
+| Etapa | Entrada | Evidência em `build/` |
+| --- | --- | --- |
+| Raiz de confiança | Partes da semente, código do host e hashes esperados | `seven0.seed.svbc` e `genesis-host` ou `genesis-host.exe` |
+| Seven-0 | Fontes de `compiler0/` em ordem determinística | `seven0.svbc` idêntico a `seven0.self.svbc` |
+| Stage 1 | `seven.stage1.monolith.sev` compilado por Seven-0 | `seven.stage1.svbc` |
+| Stage 2 | Mesmo código-fonte compilado por Stage 1 e recompilado por Stage 2 | `seven.stage2.svbc` idêntico a `seven.stage2.self.svbc` |
+| Distribuição | Stage 2 e manifestos do inicializador e da Web | `current-seven/bin/`, `current-seven/std/` e `current-seven/PROVENANCE` |
 
-O compilador oficial e escrito em Seven. Para o primeiro nascimento, o projeto define um seed minimo em bytes, documentado e auditavel.
+A comparação de cada par demonstra que o compilador chegou a um ponto fixo.
+O teste de reprodutibilidade da distribuição Linux abrange duas construções
+independentes do pacote inteiro.
 
-## Fases
+## Conferência local após a compilação
 
-1. **Seven-0**: subconjunto minimo da linguagem.
-2. **SVS0**: fita minima de seed definida em `seed/genesis.svhex`.
-3. **compiler0**: compilador Seven-0 escrito em `.sev`.
-4. **SVBC0**: bytecode minimo emitido pelo compiler0.
-5. **Seven-1**: primeiro compilador completo gerado pela cadeia.
-6. **Seven-Self**: `seven` compila o proprio `seven`.
-7. **Seven-Pro**: compilacao incremental, otimizacoes e alvos nativos.
+Execute na raiz do repositório, em Bash, após as etapas da ação canônica.
 
-## Regra de pureza
-
-O seed nao e produto.
-O seed nao e ambiente de execucao.
-O seed nao define a linguagem.
-
-Ele existe apenas para atravessar o primeiro vazio tecnico.
-
-## Marco de self-hosting
-
-Seven atinge self-hosting quando estes comandos produzem saidas equivalentes:
-
-```text
-seed compila compiler/seven.sev -> seven-a
-seven-a compila compiler/seven.sev -> seven-b
-seven-b compila compiler/seven.sev -> seven-c
+```bash
+cmp build/seven0.svbc build/seven0.self.svbc
+cmp build/seven.stage2.svbc build/seven.stage2.self.svbc
+(cd build/current-seven/bin && sha256sum --check SHA256SUMS)
+cat build/current-seven/PROVENANCE
 ```
 
-`seven-b` e `seven-c` precisam ser binariamente iguais ou equivalentes por hash normalizado.
-
-## Cadeia atual do repositorio
-
-```text
-seed/genesis.svhex
-build/genesis.svs0.svhex
-build/stage0-return0.svbc0.svhex
-compiler0/*.sev
-compiler/*.sev
-std/*.sev
-conformance/**/*.sev
-```
+O manifesto registra a revisão, o host, a semente, as entradas e os hashes
+dos compiladores. Para a validação completa, consulte os
+[critérios da release](production-gate.md). Os artefatos de transição em
+`seed/native/final/v1` ficam reservados às versões históricas.

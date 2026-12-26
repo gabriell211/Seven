@@ -38,6 +38,10 @@ jobs:
         shell: bash
         run: bash tests/compiler/type_namespaces.sh
 
+      - name: Verify SVS0 emits executable Seven-0 images
+        shell: bash
+        run: bash tests/compiler/seed_bytes.sh
+
       - name: Compile each executable and exercise the Seven CLI image
         shell: bash
         run: bash tests/compiler/self_hosted_packages.sh

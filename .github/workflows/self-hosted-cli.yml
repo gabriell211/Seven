@@ -23,6 +23,10 @@ jobs:
       - name: Build current self-hosted Seven
         uses: ./.github/actions/self-hosted-seven
 
+      - name: Verify installed WebAssembly application in Chrome
+        shell: bash
+        run: bash tests/compiler/web_browser_e2e.sh
+
       - name: Exercise PATH, parallel invocations and malformed inputs
         shell: bash
         run: bash tests/compiler/portable_cli.sh

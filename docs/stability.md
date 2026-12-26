@@ -54,6 +54,27 @@ A preview family becomes stable only after:
 4. the public contract is documented;
 5. the Seven 1.0 readiness gate is green for that surface.
 
+## Series 1.x baseline
+
+The compatibility baseline is the following set of files at the reviewed
+1.0.0 release revision. The scope is limited to the stable surface above.
+Examples of planned language features in design documents remain proposals.
+
+| Contract | Versioned references |
+| --- | --- |
+| Syntax and modules | [Grammar](grammar.svbnf), [language](language.md), [namespace tests](../tests/compiler/type_namespaces.sh) |
+| Types and effects | [Type system](type-system.md), [effects](effects.md), [conformance](../conformance) |
+| Memory | [Memory model](memory-model.md), [byte access](../runtime/svbc/memory.sev) |
+| Native x64 ABI | [Target definitions](../runtime/platform/native/target.sev), [calling and value conventions](../runtime/platform/native/x64.sev), [platform contracts](../runtime/platform/abi.sev) |
+| SVBC v1 | [Binary layout and opcodes](bytecode.md), [decoder](../runtime/svbc/decoder.sev) |
+
+The native entry point is a zero-argument `inicio`. The compiler emits ELF64
+for Linux x64 and PE32+ for Windows x64. The internal calling convention
+uses eight-byte slots. Immediate numbers use twice their numeric value and
+bits use 0 or 2. Text and byte blocks carry type and length information.
+External C/C++ linking and sharing runtime objects across independent builds
+are outside this compatibility guarantee.
+
 ## Compatibility rule
 
 After 1.0, incompatible changes to stable syntax, ABI, SVBC or stable runtime

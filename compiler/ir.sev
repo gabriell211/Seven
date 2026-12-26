@@ -70,6 +70,15 @@ campo baixa_ir(programas: Lista<Programa>, tipos: TabelaTipos, efeitos: TabelaEf
     constantes: lista<ConstanteIr>()
   }
 
+  // Registra as constantes antes de baixar qualquer campo, inclusive de outro modulo.
+  para cada programa em programas ::
+    para cada item em programa.itens ::
+      veja item e ItemConst ::
+        registra_constante(unidade, item.valor.nome, valor_constante(item.valor.valor))
+      fecha
+    fecha
+  fecha
+
   para cada programa em programas ::
     baixa_programa(programas, programa, tipos, efeitos, unidade)
   fecha
@@ -86,11 +95,6 @@ campo baixa_programa(
   unidade: UnidadeIr
 ) -> Nada ::
   para cada item em programa.itens ::
-    veja item e ItemConst ::
-      guarda valor := valor_constante(item.valor.valor)
-      registra_constante(unidade, item.valor.nome, valor)
-    fecha
-
     veja item e ItemCampo ::
       baixa_campo(item.valor, programas, programa, tipos, efeitos, unidade)
     fecha
@@ -480,6 +484,17 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
   fecha
 
   veja expressao e ExprAcesso ::
+    veja expressao.valor.base e ExprNome ::
+      veja nao mapa_tem(contexto.locais, expressao.valor.base.valor.nome) ::
+        guarda explicito := campo_importado_explicito(contexto.programa, expressao)
+        veja explicito != "" e mapa_tem(contexto.efeitos.assinaturas, explicito) ::
+          veja mapa_tem(contexto.efeitos.homonimos, expressao.valor.membro) ::
+            devolve emite_constante(contexto, ValorTexto(explicito))
+          fecha
+          devolve emite_constante(contexto, ValorTexto(expressao.valor.membro))
+        fecha
+      fecha
+    fecha
     guarda base := baixa_expressao(expressao.valor.base, contexto)
     guarda membro := emite_constante(contexto, ValorTexto(expressao.valor.membro))
     solta argumentos := lista<U32>()

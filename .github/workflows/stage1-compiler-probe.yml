@@ -301,6 +301,9 @@ jobs:
           grep -q 'sys_css_animacao_declaracoes' build/frontend-rich-stage2/seven-loader.mjs
           test "$(od -An -tx1 -N4 build/frontend-rich-stage2/app.wasm | tr -d ' \n')" = '0061736d'
 
+          ln -s ../stage2.pkg build/web-stage2-native/outside.pkg
+          ln -s .. build/web-stage2-native/parent
+          printf 'private' > build/web-stage2-native/__seven_not_found__
           build/genesis-host web serve build/web-stage2-native 18081 > build/web-stage2-serve.stdout 2> build/web-stage2-serve.stderr &
           serve_pid=$!
           cleanup_serve() {
@@ -329,6 +332,11 @@ jobs:
           grep -q 'HTTP/1.1 200 OK' build/web-stage2-serve.headers
           grep -qi 'content-type: text/html; charset=utf-8' build/web-stage2-serve.headers
           grep -q 'seven-loader.mjs' build/web-stage2-serve.index
+          for path in ../stage2.pkg outside.pkg parent/stage2.pkg; do
+            code=$(curl --path-as-is --silent --show-error --max-time 3 --output /dev/null \
+              --write-out '%{http_code}' "http://127.0.0.1:18081/$path")
+            test "$code" = 404
+          done
 
       - name: Record Stage 1 provenance
         shell: bash

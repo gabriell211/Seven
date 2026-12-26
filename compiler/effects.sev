@@ -241,7 +241,7 @@ campo campo_resolvido(tabela: TabelaEfeitos, programa: Programa, nome: Texto) ->
   solta escolhido := ""
   para cada uso em programa.usos ::
     guarda chave := uso.caminho + "." + nome
-    veja mapa_tem(tabela.assinaturas, chave) ::
+    veja uso.apelido == "" e mapa_tem(tabela.assinaturas, chave) ::
       veja escolhido != "" e escolhido != chave :: devolve "" fecha
       vira escolhido := chave
     fecha
@@ -259,7 +259,7 @@ campo assinatura_efeitos_busca(tabela: TabelaEfeitos, programa: Programa, nome: 
 
   para cada uso em programa.usos ::
     guarda importada := mapa_pega(tabela.assinaturas, uso.caminho + "." + nome)
-    veja importada e Algo ::
+    veja importada e Algo e uso.apelido == "" ::
       devolve importada
     fecha
   fecha

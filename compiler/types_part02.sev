@@ -25,7 +25,7 @@ campo infere_expressao(
       devolve local.valor.tipo
     fecha
 
-    guarda assinatura := assinatura_busca(tabela, programa, expressao.valor.nome)
+    guarda assinatura := assinatura_busca(tabela, programa, expressao.valor.nome, expressao.valor.span)
     veja assinatura e Algo ::
       veja lista_tamanho(assinatura.valor.parametros) == 0 e nome_tipo_maiusculo(expressao.valor.nome) ::
         devolve assinatura.valor.retorno
@@ -171,7 +171,7 @@ campo infere_expressao(
   devolve TipoDesconhecido
 fecha
 
-campo assinatura_busca(tabela: TabelaTipos, programa: Programa, nome: Texto) -> Talvez<AssinaturaCampo> ::
+campo assinatura_busca(tabela: TabelaTipos, programa: Programa, nome: Texto, referencia: Span) -> Talvez<AssinaturaCampo> ::
   veja programa.modulo != "" ::
     guarda local := mapa_pega(tabela.campos, programa.modulo + "." + nome)
     veja local e Algo ::
@@ -179,13 +179,27 @@ campo assinatura_busca(tabela: TabelaTipos, programa: Programa, nome: Texto) -> 
     fecha
   fecha
 
+  solta escolhido := ""
+  solta com_apelido := nao
   para cada uso em programa.usos ::
-    guarda importada := mapa_pega(tabela.campos, uso.caminho + "." + nome)
-    veja importada e Algo ::
-      devolve importada
+    guarda chave := uso.caminho + "." + nome
+    veja mapa_tem(tabela.campos, chave) ::
+      veja uso.apelido != "" ::
+        vira com_apelido := sim
+      outro ::
+        veja escolhido != "" e escolhido != chave ::
+          reporta_tipo(tabela, "SV-USO-AMBIGUO", "campo '" + nome + "' requer um modulo explicito", referencia)
+          devolve Vazio
+        fecha
+        vira escolhido := chave
+      fecha
     fecha
   fecha
-
+  veja escolhido != "" :: devolve mapa_pega(tabela.campos, escolhido) fecha
+  veja com_apelido ::
+    reporta_tipo(tabela, "SV-NOME-INEXISTENTE", "use o apelido do modulo para acessar '" + nome + "'", referencia)
+    devolve Vazio
+  fecha
   devolve mapa_pega(tabela.campos, nome)
 fecha
 

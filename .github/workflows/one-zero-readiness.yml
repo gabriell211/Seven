@@ -88,9 +88,11 @@ jobs:
             grep -q 'conformance' .github/workflows/self-hosted-cli.yml || blocker "self-hosted CLI proof does not execute conformance"
           fi
 
-          for test in self_hosted_packages field_namespaces type_namespaces; do
+          for test in self_hosted_packages field_namespaces type_namespaces seed_bytes; do
             grep -q "tests/compiler/$test.sh" .github/workflows/self-hosted-packages.yml || blocker "Missing $test check"
           done
+
+          grep -Fq 'tests/compiler/web_browser_e2e.sh' .github/workflows/self-hosted-cli.yml || blocker "Missing browser E2E"
 
           echo "== x64 stable stubs =="
           if grep -n 'x64_syscall_stub_nulo' runtime/platform/native/x64.sev; then

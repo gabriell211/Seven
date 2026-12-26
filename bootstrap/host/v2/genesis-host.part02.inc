@@ -6,6 +6,56 @@
  }
  return im;
 }
+// Validate fixed operand reads once per instruction, before the VM runs.
+static void check_syscall_arity(String name, uint32_t argc) {
+  if (str_eq_c(name, "sys_obj_novo") && (argc & 1)) die("unpaired object member");
+  if (str_eq_c(name, "sys_chamada_dinamica") && !argc) die("missing call target");
+  if (argc < 1) {
+    static const char *const required[] = {
+      "sys_env", "sys_svbc_ambiente_virtual", "tamanho", "lista_tamanho", "sys_lista_pop",
+      "sys_mapa_copia", "sys_iterador_novo", "sys_iterador_tem", "sys_iterador_atual",
+      "sys_iterador_avanca", "sys_texto_tamanho", "sys_bytes_texto", "sys_bytes_hex",
+      "sys_arquivo_existe", "arquivo_ler", "sys_arquivo_ler_texto", "sys_arquivo_ler_bytes",
+      "sys_svbc_arquivo_virtual", "sys_mime_por_caminho", "sys_diretorio_cria",
+      "sys_diretorio_remove_arvore", "sys_arquivo_remove", "sys_sha256", "sys_tcp_aceita",
+      "sys_tcp_le", "sys_tcp_fecha", "sys_bit_nao"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 2) {
+    static const char *const required[] = {
+      "sys_num_mod", "sys_lista_coloca", "lista_coloca", "sys_lista_pega", "lista_pega",
+      "sys_lista_remove", "sys_obj_pega", "sys_indice_pega", "sys_texto_caractere",
+      "sys_texto_contem", "sys_bytes_coloca_byte", "sys_bytes_coloca_u32_be",
+      "sys_bytes_coloca_u64_be", "sys_bytes_coloca_texto", "sys_bytes_pega",
+      "sys_bytes_u32_be", "sys_svbc_arquivo_virtual_grava", "sys_caminho_seguro",
+      "sys_arquivo_grava_texto", "arquivo_grava", "sys_arquivo_grava_bytes",
+      "sys_diretorio_copia", "sys_arquivo_copia", "sys_arquivo_permissao",
+      "sys_arquivo_link_simbolico", "sys_tcp_escuta", "sys_tcp_escreve", "sys_bit_e",
+      "sys_bit_ou", "sys_falha"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 3) {
+    static const char *const required[] = {
+      "sys_lista_define", "lista_define", "sys_lista_insere", "sys_obj_define",
+      "sys_indice_define", "sys_texto_fatia", "sys_bytes_define", "sys_bytes_texto_intervalo",
+      "sys_vm_binaria"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 5) {
+    static const char *const required[] = {
+      "sys_windows_atalho_cria"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+}
+
 static Image load_image(const char*path){
  size_t n=0;uint8_t*b=read_file(path,&n);if(!b)die("cannot read bytecode image");Cursor c={b,n,0};need(&c,4);
  Image im={0};
@@ -29,7 +79,10 @@ static Image load_image(const char*path){
      die("invalid jump target");
    if (x.op == 13 && (x.a >= im.field_count || x.b != im.fields[x.a].params))
      die("invalid call signature");
-   if (x.op == 19 && x.a >= im.name_count) die("invalid syscall name");
+   if (x.op == 19) {
+     if (x.a >= im.name_count) die("invalid syscall name");
+     check_syscall_arity(im.names[x.a], x.b);
+   }
    if (x.op == 20 && x.a >= im.const_count) die("invalid constant");
  }
  free(b);
@@ -46,6 +99,50 @@ static void frame_push(VM*vm,Frame fr){if(vm->fp==vm->frame_cap){vm->frame_cap=v
 static String value_key(Value v){return text(v);}
 
 static Value binary(VM*vm,Value l,String op,Value r){if(str_eq_c(op,"=="))return v_bool(value_eq(l,r));if(str_eq_c(op,"!="))return v_bool(!value_eq(l,r));if(str_eq_c(op,"+")){if(l.tag==V_STRING||r.tag==V_STRING)return v_str(str_cat(text(l),text(r)));return v_int((int64_t)((uint64_t)number(l)+(uint64_t)number(r)));}if(str_eq_c(op,"-"))return v_int((int64_t)((uint64_t)number(l)-(uint64_t)number(r)));if(str_eq_c(op,"*"))return v_int((int64_t)((uint64_t)number(l)*(uint64_t)number(r)));if(str_eq_c(op,"/")){int64_t d=number(r);if(!d){vm_fail(vm,"division by zero");return v_null();}if(d==-1&&number(l)==INT64_MIN){vm_fail(vm,"division overflow");return v_null();}return v_int(number(l)/d);}if(str_eq_c(op,"%")){int64_t d=number(r);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(d==-1?0:number(l)%d);}if(str_eq_c(op,"<")||str_eq_c(op,"<=")||str_eq_c(op,">")||str_eq_c(op,">=")){int cmp;if(l.tag==V_STRING&&r.tag==V_STRING){size_t n=l.as.s.len<r.as.s.len?l.as.s.len:r.as.s.len;cmp=memcmp(l.as.s.data,r.as.s.data,n);if(!cmp)cmp=l.as.s.len<r.as.s.len?-1:l.as.s.len>r.as.s.len?1:0;}else{int64_t a=number(l),b=number(r);cmp=a<b?-1:a>b?1:0;}if(str_eq_c(op,"<"))return v_bool(cmp<0);if(str_eq_c(op,"<="))return v_bool(cmp<=0);if(str_eq_c(op,">"))return v_bool(cmp>0);return v_bool(cmp>=0);}if(str_eq_c(op,"e"))return v_bool(truth(l)&&truth(r));if(str_eq_c(op,"ou"))return v_bool(truth(l)||truth(r));vm_fail(vm,"unknown binary operator");return v_null();}
+
+// The local web server serves regular files only. Reject links in any
+// untrusted path component, including Windows junctions and reparse points.
+static int static_component_ok(const char *path, int directory) {
+#ifdef _WIN32
+  DWORD a = GetFileAttributesA(path);
+  if (a == INVALID_FILE_ATTRIBUTES || (a & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))) return 0;
+  return !!(a & FILE_ATTRIBUTE_DIRECTORY) == directory;
+#else
+  struct stat st;
+  if (lstat(path, &st) != 0) return 0;
+  return directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode);
+#endif
+}
+
+static Value static_file_path(String root, String request) {
+  if (!root.len || memchr(root.data, 0, root.len) || (request.len && memchr(request.data, 0, request.len)))
+    return v_str_c("");
+  char *path = cstr(root);
+  char *raw = cstr(request);
+  char *part = raw;
+  Value result = v_str_c("");
+  while (*part == '/') ++part;
+  for (;;) {
+    char *slash = strchr(part, '/');
+    if (slash) *slash = 0;
+    const char *component = *part ? part : "index.html";
+    size_t len = strlen(component);
+    if ((!*part && slash) || component[len - 1] == '.' || component[len - 1] == ' ' ||
+        strpbrk(component, ":\\") || strpbrk(component, "\r\n")) break;
+    char *next = path_join_c(path, component);
+    free(path);
+    path = next;
+    if (!static_component_ok(path, slash != NULL)) break;
+    if (!slash) {
+      result = v_str_c(path);
+      break;
+    }
+    part = slash + 1;
+  }
+  free(raw);
+  free(path);
+  return result;
+}
 
 static Value syscall(VM*vm,String name,Value*args,uint32_t argc){
 #define IS(x) str_eq_c(name,x)
