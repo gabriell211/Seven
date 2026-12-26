@@ -118,10 +118,23 @@ campo infere_expressao(
     para cada campo em expressao.valor.campos ::
       infere_expressao(campo.valor, locais, programa, simbolos, tabela)
     fecha
-    devolve resolve_tipo(expressao.valor.tipo, lista<Texto>(), tabela)
+    devolve resolve_tipo_programa(expressao.valor.tipo, lista<Texto>(), tabela, programa)
   fecha
 
   veja expressao e ExprAcesso ::
+    veja expressao.valor.base e ExprNome ::
+      veja nao mapa_tem(locais, expressao.valor.base.valor.nome) ::
+        guarda caminho := campo_importado_explicito(programa, expressao)
+        veja caminho != "" ::
+          guarda importada := mapa_pega(tabela.campos, caminho)
+          veja importada e Algo ::
+            devolve TipoCampo(importada.valor.parametros, importada.valor.retorno)
+          fecha
+          reporta_tipo(tabela, "SV-NOME-INEXISTENTE", "campo '" + caminho + "' nao existe", expressao.valor.span)
+          devolve TipoDesconhecido
+        fecha
+      fecha
+    fecha
     guarda base := infere_expressao(expressao.valor.base, locais, programa, simbolos, tabela)
     solta nome_base := ""
     veja base e TipoMolde :: vira nome_base := base.nome fecha
@@ -150,9 +163,9 @@ campo infere_expressao(
   veja expressao e ExprCampo ::
     solta parametros := lista<Tipo>()
     para cada parametro em expressao.valor.parametros ::
-      lista_coloca(parametros, resolve_tipo(parametro.tipo, lista<Texto>(), tabela))
+      lista_coloca(parametros, resolve_tipo_programa(parametro.tipo, lista<Texto>(), tabela, programa))
     fecha
-    devolve TipoCampo(parametros, resolve_tipo(expressao.valor.retorno, lista<Texto>(), tabela))
+    devolve TipoCampo(parametros, resolve_tipo_programa(expressao.valor.retorno, lista<Texto>(), tabela, programa))
   fecha
 
   devolve TipoDesconhecido

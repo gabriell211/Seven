@@ -3,6 +3,7 @@ modulo seven.runtime.platform.native.x64
 usa seven.runtime.platform.native.bytes
 usa seven.runtime.platform.native.imports
 usa seven.runtime.platform.native.syscall_dispatch
+usa seven.runtime.platform.native.syscall_text
 usa seven.runtime.platform.native.target
 usa seven.runtime.svbc.image
 usa seven.runtime.svbc.opcode
@@ -296,7 +297,7 @@ campo x64_emite_instrucao(
     devolve Valor(nulo)
   fecha
 
-  veja instr.opcode e Soma :: x64_binaria_numero(saida.bytes, "add") devolve Valor(nulo) fecha
+  veja instr.opcode e Soma :: x64_soma(saida, alvo) devolve Valor(nulo) fecha
   veja instr.opcode e Sub :: x64_binaria_numero(saida.bytes, "sub") devolve Valor(nulo) fecha
   veja instr.opcode e Mul :: x64_binaria_numero(saida.bytes, "mul") devolve Valor(nulo) fecha
   veja instr.opcode e Div :: x64_binaria_numero(saida.bytes, "div") devolve Valor(nulo) fecha
@@ -516,15 +517,138 @@ campo x64_local_guarda(codigo: Bytes, indice: U32) -> Nada ::
   nativo_u32_le(codigo, nativo_i32_bits(x64_local_deslocamento(indice)))
 fecha
 
+campo x64_soma(saida: CodigoX64, alvo: AlvoNativo) -> Nada ::
+  guarda codigo := saida.bytes
+  // Numeros usam o bit inferior zero. Dois ponteiros de Texto exigem
+  // uma nova alocacao, preservando ambos os operandos originais.
+  // RCX = direita, RAX = esquerda. Rejeita tags diferentes.
+  bytes_coloca_byte(codigo, 89)
+  bytes_coloca_byte(codigo, 88)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 137)
+  bytes_coloca_byte(codigo, 194)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 49)
+  bytes_coloca_byte(codigo, 202)
+  bytes_coloca_byte(codigo, 246)
+  bytes_coloca_byte(codigo, 194)
+  bytes_coloca_byte(codigo, 1)
+  guarda misto := x64_jcc(codigo, 133)
+  bytes_coloca_byte(codigo, 168)
+  bytes_coloca_byte(codigo, 1)
+  guarda textos := x64_jcc(codigo, 133)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 1)
+  bytes_coloca_byte(codigo, 200)
+  bytes_coloca_byte(codigo, 80)
+  guarda fim_numero := x64_jmp(codigo)
+  x64_patch_rel32(codigo, textos, codigo.tamanho)
+  // R15 e R14 guardam as bases dos textos durante a alocacao.
+  bytes_coloca_byte(codigo, 76)
+  bytes_coloca_byte(codigo, 141)
+  bytes_coloca_byte(codigo, 120)
+  bytes_coloca_byte(codigo, 255)
+  bytes_coloca_byte(codigo, 76)
+  bytes_coloca_byte(codigo, 141)
+  bytes_coloca_byte(codigo, 113)
+  bytes_coloca_byte(codigo, 255)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 131)
+  bytes_coloca_byte(codigo, 63)
+  bytes_coloca_byte(codigo, 1)
+  guarda esquerda_invalida := x64_jcc(codigo, 133)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 131)
+  bytes_coloca_byte(codigo, 62)
+  bytes_coloca_byte(codigo, 1)
+  guarda direita_invalida := x64_jcc(codigo, 133)
+  // R13 = soma dos comprimentos. Reserva cabecalho e terminador.
+  bytes_coloca_byte(codigo, 77)
+  bytes_coloca_byte(codigo, 139)
+  bytes_coloca_byte(codigo, 111)
+  bytes_coloca_byte(codigo, 8)
+  bytes_coloca_byte(codigo, 77)
+  bytes_coloca_byte(codigo, 3)
+  bytes_coloca_byte(codigo, 110)
+  bytes_coloca_byte(codigo, 8)
+  guarda excedeu := x64_jcc(codigo, 130)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 131)
+  bytes_coloca_byte(codigo, 253)
+  bytes_coloca_byte(codigo, 238)
+  guarda sem_espaco := x64_jcc(codigo, 135)
+  x64_texto_aloca_fatia(codigo, saida.virtual_alloc_patches, alvo)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 133)
+  bytes_coloca_byte(codigo, 192)
+  solta falhou: U64 := 0
+  veja alvo.formato == "elf" ::
+    vira falhou := x64_jcc(codigo, 136)
+  outro ::
+    vira falhou := x64_jcc(codigo, 132)
+  fecha
+  // Cabecalho Texto e destino RDI. A copia usa comprimentos, inclusive para bytes nulos.
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 199)
+  bytes_coloca_byte(codigo, 0)
+  bytes_coloca_byte(codigo, 1)
+  bytes_coloca_byte(codigo, 0)
+  bytes_coloca_byte(codigo, 0)
+  bytes_coloca_byte(codigo, 0)
+  bytes_coloca_byte(codigo, 76)
+  bytes_coloca_byte(codigo, 137)
+  bytes_coloca_byte(codigo, 104)
+  bytes_coloca_byte(codigo, 8)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 141)
+  bytes_coloca_byte(codigo, 120)
+  bytes_coloca_byte(codigo, 16)
+  bytes_coloca_byte(codigo, 252)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 141)
+  bytes_coloca_byte(codigo, 119)
+  bytes_coloca_byte(codigo, 16)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 139)
+  bytes_coloca_byte(codigo, 79)
+  bytes_coloca_byte(codigo, 8)
+  bytes_coloca_byte(codigo, 243)
+  bytes_coloca_byte(codigo, 164)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 141)
+  bytes_coloca_byte(codigo, 118)
+  bytes_coloca_byte(codigo, 16)
+  bytes_coloca_byte(codigo, 73)
+  bytes_coloca_byte(codigo, 139)
+  bytes_coloca_byte(codigo, 78)
+  bytes_coloca_byte(codigo, 8)
+  bytes_coloca_byte(codigo, 243)
+  bytes_coloca_byte(codigo, 164)
+  // Termina os dados e empilha o ponteiro com tag.
+  bytes_coloca_byte(codigo, 198)
+  bytes_coloca_byte(codigo, 7)
+  bytes_coloca_byte(codigo, 0)
+  bytes_coloca_byte(codigo, 72)
+  bytes_coloca_byte(codigo, 255)
+  bytes_coloca_byte(codigo, 192)
+  bytes_coloca_byte(codigo, 80)
+  guarda fim_texto := x64_jmp(codigo)
+  x64_patch_rel32(codigo, misto, codigo.tamanho)
+  x64_patch_rel32(codigo, esquerda_invalida, codigo.tamanho)
+  x64_patch_rel32(codigo, direita_invalida, codigo.tamanho)
+  x64_patch_rel32(codigo, excedeu, codigo.tamanho)
+  x64_patch_rel32(codigo, sem_espaco, codigo.tamanho)
+  x64_patch_rel32(codigo, falhou, codigo.tamanho)
+  x64_mov_rax_u64(codigo, 2)
+  x64_emite_saida(saida, alvo)
+  x64_patch_rel32(codigo, fim_numero, codigo.tamanho)
+  x64_patch_rel32(codigo, fim_texto, codigo.tamanho)
+fecha
+
 campo x64_binaria_numero(codigo: Bytes, operacao: Texto) -> Nada ::
   bytes_coloca_byte(codigo, 89)
   bytes_coloca_byte(codigo, 88)
 
-  veja operacao == "add" ::
-    bytes_coloca_byte(codigo, 72)
-    bytes_coloca_byte(codigo, 1)
-    bytes_coloca_byte(codigo, 200)
-  fecha
   veja operacao == "sub" ::
     bytes_coloca_byte(codigo, 72)
     bytes_coloca_byte(codigo, 41)

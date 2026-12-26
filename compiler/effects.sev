@@ -23,12 +23,14 @@ fecha
 
 molde TabelaEfeitos ::
   assinaturas: Mapa<Texto, AssinaturaEfeitos>
+  homonimos: Mapa<Texto, Bit>
   diagnosticos: Lista<Diagnostico>
 fecha
 
 campo mede_efeitos(programas: Lista<Programa>, simbolos: TabelaSimbolos) -> TabelaEfeitos ::
   solta tabela := TabelaEfeitos {
     assinaturas: mapa<Texto, AssinaturaEfeitos>(),
+    homonimos: mapa<Texto, Bit>(),
     diagnosticos: lista<Diagnostico>()
   }
 
@@ -72,6 +74,9 @@ campo registra_efeitos_programa(programa: Programa, tabela: TabelaEfeitos) -> Na
       solta chave := item.valor.nome
       veja programa.modulo != "" ::
         vira chave := programa.modulo + "." + item.valor.nome
+      fecha
+      veja mapa_tem(tabela.assinaturas, item.valor.nome) ::
+        mapa_coloca(tabela.homonimos, item.valor.nome, sim)
       fecha
       mapa_coloca(tabela.assinaturas, chave, assinatura)
       veja chave != item.valor.nome e nao mapa_tem(tabela.assinaturas, item.valor.nome) ::
@@ -159,7 +164,20 @@ campo confere_efeitos_expressao(expressao: Expressao, programa: Programa, atual:
       confere_efeitos_expressao(argumento, programa, atual, tabela)
     fecha
 
-    guarda nome := nome_chamada(expressao.valor.alvo)
+    solta nome := nome_chamada(expressao.valor.alvo)
+    guarda explicito := campo_importado_explicito(programa, expressao.valor.alvo)
+    veja explicito != "" ::
+      vira nome := explicito
+    outro ::
+      veja nome != "" e campo_resolvido(tabela, programa, nome) == "" ::
+        guarda local := expressao.valor.span
+        lista_coloca(tabela.diagnosticos, erro(
+          "SV-USO-AMBIGUO", "campo '" + nome + "' requer um modulo explicito",
+          local.arquivo, local.linha, local.coluna
+        ))
+        devolve nulo
+      fecha
+    fecha
     veja nome != "" ::
       guarda assinatura := assinatura_efeitos_busca(tabela, programa, nome)
       veja assinatura e Algo ::
@@ -213,6 +231,22 @@ campo confere_efeitos_expressao(expressao: Expressao, programa: Programa, atual:
       confere_efeitos_comando(comando, programa, anonima, tabela)
     fecha
   fecha
+fecha
+
+// O nome simples permanece na ABI quando identifica um unico campo.
+campo campo_resolvido(tabela: TabelaEfeitos, programa: Programa, nome: Texto) -> Texto ::
+  veja nao mapa_tem(tabela.homonimos, nome) :: devolve nome fecha
+  guarda local := programa.modulo + "." + nome
+  veja mapa_tem(tabela.assinaturas, local) :: devolve local fecha
+  solta escolhido := ""
+  para cada uso em programa.usos ::
+    guarda chave := uso.caminho + "." + nome
+    veja mapa_tem(tabela.assinaturas, chave) ::
+      veja escolhido != "" e escolhido != chave :: devolve "" fecha
+      vira escolhido := chave
+    fecha
+  fecha
+  devolve escolhido
 fecha
 
 campo assinatura_efeitos_busca(tabela: TabelaEfeitos, programa: Programa, nome: Texto) -> Talvez<AssinaturaEfeitos> ::

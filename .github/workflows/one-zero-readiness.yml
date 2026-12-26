@@ -9,21 +9,7 @@ on:
       - 'v1.0.0'
       - 'v1.0.0-rc*'
   pull_request:
-    paths:
-      - '.github/workflows/**'
-      - 'bootstrap/**'
-      - 'compiler/**'
-      - 'runtime/**'
-      - 'std/**'
-      - 'conformance/**'
-      - 'docs/1.0-gate.md'
   workflow_dispatch:
-    inputs:
-      enforce:
-        description: 'Fail when Seven 1.0 blockers remain'
-        required: false
-        default: false
-        type: boolean
 
 permissions:
   contents: read
@@ -43,15 +29,13 @@ jobs:
 
       - name: Audit remaining 1.0 blockers
         shell: bash
-        env:
-          MANUAL_ENFORCE: ${{ inputs.enforce || false }}
         run: |
           set -uo pipefail
           failures=0
           forbidden='seed/native/final/'"v1"
 
           blocker() {
-            echo "::warning::$1"
+            echo "::error::$1"
             failures=$((failures + 1))
           }
 
@@ -104,6 +88,10 @@ jobs:
             grep -q 'conformance' .github/workflows/self-hosted-cli.yml || blocker "self-hosted CLI proof does not execute conformance"
           fi
 
+          for test in self_hosted_packages field_namespaces type_namespaces; do
+            grep -q "tests/compiler/$test.sh" .github/workflows/self-hosted-packages.yml || blocker "Missing $test check"
+          done
+
           echo "== x64 stable stubs =="
           if grep -n 'x64_syscall_stub_nulo' runtime/platform/native/x64.sev; then
             blocker "runtime/platform/native/x64.sev still contains null syscall stubs"
@@ -154,14 +142,4 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-          enforce=false
-          case "$GITHUB_REF" in
-            refs/tags/v1.0.0|refs/tags/v1.0.0-rc*) enforce=true ;;
-          esac
-          if test "$MANUAL_ENFORCE" = "true"; then
-            enforce=true
-          fi
-
-          if test "$enforce" = "true"; then
-            test "$failures" -eq 0
-          fi
+          test "$failures" -eq 0

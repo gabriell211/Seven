@@ -40,6 +40,7 @@ campo indice_vazio() -> IndiceSemantico ::
     tipos: tabela_tipos_base(),
     efeitos: TabelaEfeitos {
       assinaturas: mapa<Texto, AssinaturaEfeitos>(),
+      homonimos: mapa<Texto, Bit>(),
       diagnosticos: lista<Diagnostico>()
     }
   }

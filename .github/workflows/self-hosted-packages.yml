@@ -1,0 +1,43 @@
+name: Seven Self-Hosted Packages
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: seven-self-hosted-packages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    name: Stage 2 packages (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate source resolution
+        shell: bash
+        run: bash .github/scripts/test-seven-source-closure.sh
+
+      - name: Build current self-hosted Seven
+        uses: ./.github/actions/self-hosted-seven
+
+      - name: Verify module-local and ambiguous field calls
+        shell: bash
+        run: bash tests/compiler/field_namespaces.sh
+
+      - name: Verify qualified types, members and imports
+        shell: bash
+        run: bash tests/compiler/type_namespaces.sh
+
+      - name: Compile each executable and exercise the Seven CLI image
+        shell: bash
+        run: bash tests/compiler/self_hosted_packages.sh

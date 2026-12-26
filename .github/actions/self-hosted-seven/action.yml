@@ -164,8 +164,10 @@ runs:
         mkdir -p build/current-seven/bin build/current-seven/std
         cp -R std/. build/current-seven/std/
         if test "$RUNNER_OS" = "Windows"; then
+          host=build/genesis-host.exe
           cp build/genesis-host.exe build/current-seven/bin/seven.exe
         else
+          host=build/genesis-host
           install -m 0755 build/genesis-host build/current-seven/bin/seven
         fi
 
@@ -185,7 +187,13 @@ runs:
         stage2_self_hash=$(sha256sum build/seven.stage2.self.svbc | awk '{print $1}')
         cat > build/current-seven/PROVENANCE <<EOF
         formato seven-current-self-hosted-v1
+        revision $(git rev-parse HEAD)
         bootstrap_host_sha256 $host_source_hash
+        bootstrap_binary_sha256 $(sha256sum "$host" | awk '{print $1}')
+        bootstrap_seed_sha256 $(sha256sum build/seven0.seed.svbc | awk '{print $1}')
+        stage0_input_sha256 $(sha256sum build/seven0.monolith.sev | awk '{print $1}')
+        stage1_input_sha256 $(sha256sum build/seven.stage1.monolith.sev | awk '{print $1}')
+        stage1_sha256 $(sha256sum build/seven.stage1.svbc | awk '{print $1}')
         stage0_sha256 $stage0_hash
         stage2_sha256 $stage2_hash
         stage2_self_sha256 $stage2_self_hash

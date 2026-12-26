@@ -1,5 +1,7 @@
 modulo std.frontend.router
 
+usa std.frontend.intrinsics
+
 molde RotaTela ::
   caminho: Texto
   render: Campo<Nada, Texto>

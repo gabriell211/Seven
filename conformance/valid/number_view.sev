@@ -1,0 +1,14 @@
+modulo conformance.valid.number_view
+
+usa std.base.convert
+
+campo inicio() -> Num ::
+  guarda texto_digitos := "123456.abc"
+  veja numero(sys_texto_caractere(texto_digitos, 0)) != 1 :: devolve 1 fecha
+  veja numero(sys_texto_caractere(texto_digitos, 3)) != 4 :: devolve 2 fecha
+  veja numero(sys_texto_caractere(texto_digitos, 6)) != 0 :: devolve 3 fecha
+  veja numero(sys_texto_fatia(texto_digitos, 1, 4)) != 234 :: devolve 4 fecha
+  veja numero("") != 0 :: devolve 5 fecha
+  veja numero("-42") != 0 - 42 :: devolve 6 fecha
+  devolve 0
+fecha

@@ -1,4 +1,7 @@
 # Seven build outputs
+/build/*
+!/build/README.md
+!/build/*.svhex
 out/
 dist/
 tmp/

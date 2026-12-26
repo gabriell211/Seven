@@ -7,14 +7,7 @@ cat bootstrap/seed/v2/part*.b64 | tr -d '\r\n\t ' | base64 --decode | gzip --dec
 echo '123f5b513bcae7774671898f471441b3c71efd570acad91fa634cbc5f33bb223  build/seven0.seed.svbc' | sha256sum --check
 (cd bootstrap/host/v2 && sha256sum --check SHA256SUMS)
 
-# O compilador Web atual usa o intrinseco sys_num_mod para codificar LEB/U32.
-# Genesis ja implementa modulo no operador binario, mas o dispatcher historico
-# nao expos esse alias. O gate adiciona somente esse alias em uma copia temporaria
-# para executar o compilador atual sem mutar a raiz de confianca versionada.
-cp -R bootstrap/host/v2 build/genesis-web-host
-sed -i '/#define IS(x) str_eq_c(name,x)/a\ if(IS("sys_num_mod")){if(argc<2){vm_fail(vm,"sys_num_mod expects two arguments");return v_null();}int64_t d=number(args[1]);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(number(args[0])%d);}' \
-  build/genesis-web-host/genesis-host.part02.inc
-gcc -O2 -std=c11 -Wall -Wextra -Werror build/genesis-web-host/genesis-host.c -o build/genesis-host
+gcc -O2 -std=c11 -Wall -Wextra -Werror bootstrap/host/v2/genesis-host.c -o build/genesis-host
 
 {
   printf 'modulo seven0_bootstrap_monolith\n\n'
@@ -176,6 +169,7 @@ test "$(od -An -tx1 -N4 build/web-e2e.svbc | tr -d ' \n')" = '53564243'
 
 build/genesis-host build/web-e2e.svbc examples/web_app.sev build/web-e2e/web_app.wasm
 build/genesis-host build/web-e2e.svbc website/site.sev build/web-e2e/site.wasm
+build/genesis-host build/web-e2e.svbc conformance/frontend/valid/http_handler.sev build/web-e2e/http_handler.wasm
 
 test -s build/web-e2e/web_app.wasm
 test -s build/web-e2e/site.wasm
@@ -188,8 +182,9 @@ echo "web_app_sha256=$web_hash"
 echo "site_sha256=$site_hash"
 test "$web_hash" != "$site_hash"
 
-node - build/web-e2e/web_app.wasm build/web-e2e/site.wasm <<'JS'
+node - build/web-e2e/web_app.wasm build/web-e2e/site.wasm build/web-e2e/http_handler.wasm <<'JS'
 const fs = require('fs');
+const assert = require('node:assert/strict');
 
 const importNames = [
   'terminal_diga',
@@ -362,6 +357,7 @@ async function execute(path) {
   const seven = {};
   for (const name of importNames) {
     seven[name] = (...args) => {
+      if (name === 'frontend_resposta_status') return 200;
       if (name === 'sys_numero') {
         calls.push({ name, args: args.map(decode) });
         return Number.parseInt(decode(args[0]), 10) || 0;
@@ -495,6 +491,16 @@ async function execute(path) {
   const siteCss = site.calls.find(call => call.name === 'frontend_injeta_css');
   if (!siteCss.args[0].includes(':root{color-scheme:dark')) {
     throw new Error('website perdeu o CSS concatenado durante lowering');
+  }
+
+  const http = await execute(process.argv[4]);
+  const requests = http.calls.filter(call => call.name === 'frontend_fetch_texto');
+  assert.deepEqual(requests.map(call => call.args), [
+    ['./seven.web.json', 'recebe_json'],
+    ['./index.html', 'recebe_texto']
+  ]);
+  for (const {args: [, handler]} of requests) {
+    assert.equal(http.instance.exports['seven_' + handler](), 200);
   }
 
   console.log(`web_app calls: ${web.calls.length}`);

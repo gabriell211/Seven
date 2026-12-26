@@ -56,7 +56,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          find compiler compiler0 runtime std bootstrap             -type f -name '*.sev' -print | LC_ALL=C sort > "$RUNNER_TEMP/seven.sources"
+          find compiler compiler0 runtime std bootstrap -type f -name '*.sev' -print | LC_ALL=C sort > "$RUNNER_TEMP/seven.sources"
           diff -u seven.sources "$RUNNER_TEMP/seven.sources"
           grep -q '^indice seven.sources$' seven.pkg
           grep -q 'fonte_carrega_indice' compiler/source.sev
@@ -85,8 +85,12 @@ jobs:
 
           while IFS= read -r file; do
             echo "invalid-static: $file"
-            if "$seven" check "$file"; then
-              echo "ERROR: invalid static conformance file was accepted: $file"
+            expected=$(sed -n 's@^// espera: @@p' "$file" | sed 's/^S0-/SV-/')
+            status=0
+            "$seven" check "$file" > build/diagnostic.log 2>&1 || status=$?
+            cat build/diagnostic.log
+            if test "$status" -ne 1 || ! grep -Fq "${expected:-SV-}" build/diagnostic.log; then
+              echo "::error file=$file::Expected a compiler diagnostic ($expected), got exit $status"
               failures=$((failures + 1))
             fi
           done < <(find conformance -type f -path '*/invalid/*.sev' ! -path 'conformance/runtime/invalid/*' | LC_ALL=C sort)
@@ -97,7 +101,12 @@ jobs:
             "$seven" run "$file" || failures=$((failures + 1))
           done < <(find conformance/runtime/invalid -type f -name '*.sev' | LC_ALL=C sort)
 
-          "$seven" run conformance/libs/valid/crypto_token.sev || failures=$((failures + 1))
+          for program in conformance/libs/valid/crypto_token.sev conformance/valid/number_view.sev conformance/fullstack/valid/form_urlencoded.sev; do
+            if ! "$seven" run "$program"; then
+              echo "::error file=$program::Runtime regression"
+              failures=$((failures + 1))
+            fi
+          done
           test -s build/readiness-hello.svbc || failures=$((failures + 1))
           test -s build/readiness-web/app.wasm || failures=$((failures + 1))
           test -s build/readiness-web/seven.web.json || failures=$((failures + 1))
@@ -112,19 +121,17 @@ jobs:
         run: |
           set -euo pipefail
           seven="$PWD/build/current-seven/bin/seven"
-          failures=0
-          checked=0
-          while IFS= read -r file; do
-            echo "source: $file"
-            checked=$((checked + 1))
-            if ! "$seven" check "$file"; then
-              echo "::error file=$file::Self-hosted source validation failed"
-              failures=$((failures + 1))
+          test -s seven.sources
+          export seven
+          # check has no shared output. Cap parallelism for the larger compiler modules.
+          xargs -r -P 2 -n 1 bash -c '
+            echo "source: $1"
+            if ! "$seven" check "$1"; then
+              echo "::error file=$1::Self-hosted source validation failed"
+              exit 1
             fi
-          done < seven.sources
-          echo "Indexed sources checked: $checked; failures: $failures"
-          test "$checked" -gt 0
-          test "$failures" -eq 0
+          ' _ < seven.sources
+          echo "Indexed sources checked: $(wc -l < seven.sources)"
 
       - name: Reject production placeholders and transition compiler
         shell: bash

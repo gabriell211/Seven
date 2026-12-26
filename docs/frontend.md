@@ -7,7 +7,12 @@ Seven trata frontend como parte oficial da linguagem, nao como uma camada improv
 - `std.frontend.dom`: componentes, montagem e eventos.
 - `std.frontend.state`: estado local.
 - `std.frontend.router`: rotas de tela.
-- `std.frontend.http`: chamadas do navegador.
+- `std.frontend.http` fornece chamadas assíncronas ao navegador. Use
+  `fetch_texto(url, "nome_do_handler")` ou `fetch_json(url, "nome_do_handler")`.
+  Declare o nome do handler como literal para preservar a exportação no Wasm.
+  Dentro do handler, use `frontend_resposta_status()` e
+  `frontend_resposta_texto()` de `std.frontend.intrinsics`. Ambos os métodos
+  entregam o corpo como texto. O código da aplicação decide como ler o JSON.
 - `std.frontend.css`: CSS tipado e folhas de estilo.
 - `std.frontend.theme`: tokens e temas.
 - `std.frontend.media`: breakpoints e media queries.

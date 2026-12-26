@@ -3,6 +3,7 @@ modulo seven.compiler.ir
 usa seven.compiler.ast
 usa seven.compiler.types
 usa seven.compiler.effects
+usa seven.compiler.symbols
 
 molde UnidadeIr ::
   nomes: Lista<Texto>
@@ -105,7 +106,7 @@ campo baixa_campo(
   unidade: UnidadeIr
 ) -> Nada ::
   solta campo_ir := CampoIr {
-    nome: campo.nome,
+    nome: campo_resolvido(efeitos, programa, campo.nome),
     parametros: U32(lista_tamanho(campo.parametros)),
     efeitos: campo.efeitos,
     locais: lista<Tipo>(),
@@ -116,7 +117,7 @@ campo baixa_campo(
     instrucoes: lista<InstrucaoIr>()
   }
   lista_coloca(campo_ir.blocos, entrada)
-  registra_nome(unidade, campo.nome)
+  registra_nome(unidade, campo_ir.nome)
 
   solta contexto := ContextoIr {
     programa: programa,
@@ -131,7 +132,7 @@ campo baixa_campo(
   }
 
   para cada parametro em campo.parametros ::
-    guarda tipo := resolve_tipo(parametro.tipo, campo.genericos, tipos)
+    guarda tipo := resolve_tipo_programa(parametro.tipo, campo.genericos, tipos, programa)
     guarda indice := novo_local(contexto, tipo)
     mapa_coloca(contexto.locais, parametro.nome, indice)
   fecha
@@ -153,7 +154,7 @@ campo baixa_comando(comando: Comando, contexto: ContextoIr) -> Nada ::
     guarda valor := baixa_expressao(comando.valor.valor, contexto)
     solta tipo := TipoDesconhecido
     veja comando.valor.tipo.nome != "" ::
-      vira tipo := resolve_tipo(comando.valor.tipo, lista<Texto>(), contexto.tipos)
+      vira tipo := resolve_tipo_programa(comando.valor.tipo, lista<Texto>(), contexto.tipos, contexto.programa)
     fecha
     guarda local := novo_local(contexto, tipo)
     mapa_coloca(contexto.locais, comando.valor.nome, local)
@@ -382,8 +383,8 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
       veja variante_nome e Algo e lista_tamanho(variante_nome.valor.carga) == 0 ::
         devolve emite_variante_ir(contexto, variante_nome.valor, lista<Expressao>())
       fecha
-      veja campo_executavel_existe(contexto.programas, expressao.valor.nome) ::
-        devolve emite_constante(contexto, ValorTexto(expressao.valor.nome))
+      veja mapa_tem(contexto.efeitos.assinaturas, expressao.valor.nome) ::
+        devolve emite_constante(contexto, ValorTexto(campo_resolvido(contexto.efeitos, contexto.programa, expressao.valor.nome)))
       fecha
     fecha
     devolve local_ou_constante(contexto, expressao.valor.nome)
@@ -448,9 +449,14 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
       lista_coloca(argumentos, baixa_expressao(argumento, contexto))
     fecha
 
-    veja campo_executavel_existe(contexto.programas, nome) ::
+    veja mapa_tem(contexto.efeitos.assinaturas, nome) ::
+      solta ligado := campo_resolvido(contexto.efeitos, contexto.programa, nome)
+      guarda explicito := campo_importado_explicito(contexto.programa, expressao.valor.alvo)
+      veja explicito != "" e mapa_tem(contexto.efeitos.homonimos, nome) ::
+        vira ligado := explicito
+      fecha
       guarda destino := novo_local(contexto, TipoDesconhecido)
-      emite(contexto, IrChama(destino, nome, argumentos))
+      emite(contexto, IrChama(destino, ligado, argumentos))
       devolve destino
     fecha
 
@@ -531,19 +537,6 @@ campo encontra_variante(programas: Lista<Programa>, nome: Texto) -> Talvez<Varia
     fecha
   fecha
   devolve Vazio
-fecha
-
-campo campo_executavel_existe(programas: Lista<Programa>, nome: Texto) -> Bit ::
-  para cada programa em programas ::
-    para cada item em programa.itens ::
-      veja item e ItemCampo ::
-        veja item.valor.nome == nome ::
-          devolve sim
-        fecha
-      fecha
-    fecha
-  fecha
-  devolve nao
 fecha
 
 campo emite_variante_ir(contexto: ContextoIr, variante: Variante, valores: Lista<Expressao>) -> U32 ::

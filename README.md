@@ -2,27 +2,19 @@
 
 # Seven `.sev`
 
-Seven e uma linguagem de programacao de sistemas e aplicacoes criada por
-**Gabriel Barcelos** (`gabriell211`). O compilador, o runtime, a biblioteca
-padrao e a toolchain oficial sao escritos em Seven.
+Seven é uma linguagem de programação de sistemas e aplicações criada por
+**Gabriel Barcelos** (`gabriell211`). O compilador em Seven gera bytecode
+SVBC. A distribuição executa esse bytecode no host Genesis escrito em C.
 
-- Extensao oficial: `.sev`
-- Compilador: `seven`
-- Bytecode: `SVBC`
-- Alvos: Windows x64, Linux x64, SVBC e web
+**A versão 1.0.0 está em validação.** As [versões publicadas](https://github.com/gabriell211/Seven/releases)
+ficam separadas dos artefatos de teste do GitHub Actions. Veja os
+[critérios da 1.0](docs/1.0-gate.md) e o [contrato de estabilidade](docs/stability.md)
+antes de escolher os módulos para um projeto.
 
-## Download
-
-- [Seven 1.0.0 para Windows x64 MSI](https://github.com/gabriell211/Seven/releases/download/v1.0.0/seven-1.0.0-windows-x64.msi)
-- [SHA-256 do MSI Windows](https://github.com/gabriell211/Seven/releases/download/v1.0.0/seven-1.0.0-windows-x64.msi.sha256)
-- [Seven 1.0.0 para Linux x64](https://github.com/gabriell211/Seven/releases/download/v1.0.0/seven-1.0.0-linux-x64.tar.gz)
-- [SHA-256 do pacote Linux](https://github.com/gabriell211/Seven/releases/download/v1.0.0/seven-1.0.0-linux-x64.tar.gz.sha256)
-- [Extensao VSCode Seven 1.0.0](https://github.com/gabriell211/Seven/releases/download/v1.0.0/seven-language-1.0.0.vsix)
-- [Notas da release Seven 1.0.0](https://github.com/gabriell211/Seven/releases/tag/v1.0.0)
-
-Os pacotes sao gerados pelos runners oficiais, testados em Windows e Linux e
-publicados somente depois da verificacao dos checksums, compilacao, execucao,
-empacotamento e validacao do instalador.
+- Extensão oficial `.sev`
+- CLI `seven`
+- Plataformas de distribuição Windows x64 e Linux x64
+- Alvos SVBC, WebAssembly e código nativo x64 para as operações cobertas
 
 ## Principios
 
@@ -48,9 +40,9 @@ fecha
 
 ```text
 seven --version
-seven check seven.pkg
-seven build seven.pkg build/seven.svbc
-seven run seven.pkg
+seven check examples/hello.sev
+seven build examples/hello.sev build/hello.svbc
+seven run examples/hello.sev
 seven doctor
 
 # Superficie de preview no codigo-fonte
@@ -117,52 +109,23 @@ bootstrap minimo auditavel
   -> Stage 2 self
 ```
 
-O compilador distribuido em 1.0.0 vem do fixed point self-hosted; o compilador
-de transicao permanece apenas como artefato historico das releases 0.x.
+O Stage 2 recompila o próprio código. A validação compara as duas imagens
+byte a byte. A cadeia atual começa na semente auditada em `bootstrap/seed/v2`.
+O executável instalado usa as imagens da pasta `bin` que o acompanha.
 
-## Instalacao
+## Instalação da candidata
 
-A toolchain gera os artefatos nativos e o payload oficial sem scripts
-PowerShell:
+Os artefatos para teste ficam no fluxo [Seven 1.0.0 Self-Hosted Release](https://github.com/gabriell211/Seven/actions/workflows/release.yml).
+Confira o SHA-256 do pacote antes de instalar.
 
-```text
-seven build seven.pkg build/seven.installer.svbc
-seven installer windows-x64
-seven installer linux-x64
-```
+- No Windows x64, use o MSI. Ele instala em `%ProgramFiles%\Seven`, adiciona
+  a pasta `bin` ao PATH e permite a remoção em Aplicativos instalados.
+- No Linux x64, extraia o arquivo `tar.gz` e acrescente a pasta
+  `seven-1.0.0-linux-x64/bin` ao PATH. Mantenha `std` ao lado de `bin`.
+- O arquivo `.vsix` instala a extensão de linguagem no VS Code.
 
-No Windows, o release publico empacota esse payload como MSI profissional via
-WiX para oferecer instalacao por maquina, integracao com Apps & Features e
-desinstalacao limpa.
-
-### Windows x64
-
-Artefato:
-
-```text
-build/seven-1.0.0-windows-x64.msi
-```
-
-O instalador Windows oficial e um MSI WiX por maquina. Ele usa
-`brand/seven.ico`, instala por padrao em `%ProgramFiles%\Seven`, registra
-`bin\seven.exe` no PATH da maquina, cria atalho no Menu Iniciar, associa
-arquivos `.sev`, aparece em Apps & Features e possui desinstalacao limpa.
-
-O arquivo `seven-language-*.vsix` e somente a extensao do Visual Studio Code.
-Para instala-la use o VS Code, nao o instalador de extensoes do Visual Studio.
-
-### Linux x64
-
-Artefato:
-
-```text
-build/installers/seven-1.0.0-linux-x64/seven-installer
-```
-
-O instalador coloca a distribuicao em `~/.local/share/seven`, cria o link
-`~/.local/bin/seven`, instala `brand/seven-mark.svg` no tema de icones,
-registra `seven.desktop` e o MIME `text/x-seven`. O pacote tambem inclui
-`brand/seven.ico` no payload oficial.
+Para validar a instalação, abra outro terminal em uma pasta sem o repositório
+e execute `seven --version` e `seven doctor`.
 
 ## Estrutura
 
@@ -214,26 +177,12 @@ A biblioteca inclui superficies para:
 
 ## Verificacao
 
-O workflow `.github/workflows/foundation.yml` executa o compilador diretamente,
-materializa as imagens SVBC, verifica a cadeia de bootstrap, gera os
-compiladores nativos e produz os dois instaladores.
-
-O gate rejeita a existencia de:
-
-```text
-tools/seven-dev.ps1
-tools/seven-lsp.ps1
-tools/verify-foundation.ps1
-tools/Seven.Foundation.psm1
-```
-
-Para auditoria local:
-
-```text
-seven verify foundation
-seven verify bootstrap
-seven verify production
-```
+A ação [self-hosted-seven](.github/actions/self-hosted-seven/action.yml) reconstrói
+o compilador e as imagens da CLI. O fluxo [readiness](.github/workflows/readiness.yml)
+confere a gramática, os diagnósticos, a execução e cada fonte do índice.
+O fluxo [self-hosted-packages](.github/workflows/self-hosted-packages.yml) compila
+separadamente a CLI, o host, o inicializador e o instalador para evitar a inclusão
+de pontos de entrada independentes na mesma unidade.
 
 ## Documentacao principal
 
@@ -252,20 +201,12 @@ seven verify production
 - `docs/production-gate.md`: criterios de producao.
 - `docs/enterprise-readiness.md`: prontidao corporativa.
 
-## Estado do projeto
+## Compatibilidade
 
-A Seven possui uma fundacao executavel do compilador, runtime SVBC, toolchain,
-biblioteca padrao e empacotamento nativo. O projeto somente deve ser anunciado
-como totalmente self-hosted depois que a equivalencia deterministica abaixo for
-comprovada pelos artefatos de release:
-
-```text
-hash(seven gerado por seven0)
-==
-hash(seven gerado por seven)
-==
-hash(seven gerado por seven.self)
-```
+A [matriz de estabilidade](docs/stability.md) delimita os recursos da série 1.x.
+Bancos de dados, protocolos de e-mail, SNMP, TLS e ARM64 continuam em avaliação.
+Os testes de HTTP nativo cobrem uma aplicação de diagnóstico com requisições
+limitadas. O servidor de desenvolvimento é destinado a testes locais.
 
 ## Licenca e autoria
 
