@@ -51,7 +51,59 @@ molde ConstanteIr ::
   valor: ValorIr
 fecha
 
+// O indice e ordenado por chave. A posicao aponta para a tabela original,
+// que preserva a ordem de emissao e o primeiro valor registrado.
+molde EntradaIndiceIr ::
+  chave: Texto
+  posicao: U32
+fecha
+
+campo chave_literal_ir(valor: ValorIr) -> Texto ::
+  veja valor e ValorTexto :: devolve "T" + valor.valor fecha
+  veja valor e ValorNum :: devolve "N" + texto(valor.valor) fecha
+  veja valor e ValorBit ::
+    veja valor.valor :: devolve "B1" fecha
+    devolve "B0"
+  fecha
+  devolve "Z"
+fecha
+
+campo limite_indice_ir(itens: Lista<EntradaIndiceIr>, chave: Texto) -> U64 ::
+  solta inicio: U64 := 0
+  solta fim: U64 := lista_tamanho(itens)
+  gira inicio < fim ::
+    guarda meio: U64 := inicio + (fim - inicio) / 2
+    guarda entrada: EntradaIndiceIr := lista_pega(itens, meio)
+    veja entrada.chave < chave ::
+      vira inicio := meio + 1
+    outro ::
+      vira fim := meio
+    fecha
+  fecha
+  devolve inicio
+fecha
+
+campo indice_ir_insere(itens: Lista<EntradaIndiceIr>, chave: Texto, original: U32) -> Bit ::
+  guarda pos := limite_indice_ir(itens, chave)
+  veja pos < lista_tamanho(itens) ::
+    guarda atual: EntradaIndiceIr := lista_pega(itens, pos)
+    veja atual.chave == chave :: devolve nao fecha
+  fecha
+  lista_insere(itens, pos, EntradaIndiceIr { chave: chave, posicao: original })
+  devolve sim
+fecha
+
+campo indice_ir_busca(itens: Lista<EntradaIndiceIr>, chave: Texto, ausente: U32) -> U32 ::
+  guarda pos := limite_indice_ir(itens, chave)
+  veja pos < lista_tamanho(itens) ::
+    guarda atual: EntradaIndiceIr := lista_pega(itens, pos)
+    veja atual.chave == chave :: devolve atual.posicao fecha
+  fecha
+  devolve ausente
+fecha
+
 molde ContextoIr ::
+  literais: Lista<EntradaIndiceIr>
   programa: Programa
   programas: Lista<Programa>
   unidade: UnidadeIr
@@ -79,8 +131,10 @@ campo baixa_ir(programas: Lista<Programa>, tipos: TabelaTipos, efeitos: TabelaEf
     fecha
   fecha
 
+  // Constantes nomeadas e literais anonimos sao entradas distintas.
+  guarda literais := lista<EntradaIndiceIr>()
   para cada programa em programas ::
-    baixa_programa(programas, programa, tipos, efeitos, unidade)
+    baixa_programa(programas, programa, tipos, efeitos, unidade, literais)
   fecha
 
   garante_nomes_campos_primeiro(unidade)
@@ -92,11 +146,12 @@ campo baixa_programa(
   programa: Programa,
   tipos: TabelaTipos,
   efeitos: TabelaEfeitos,
-  unidade: UnidadeIr
+  unidade: UnidadeIr,
+  literais: Lista<EntradaIndiceIr>
 ) -> Nada ::
   para cada item em programa.itens ::
     veja item e ItemCampo ::
-      baixa_campo(item.valor, programas, programa, tipos, efeitos, unidade)
+      baixa_campo(item.valor, programas, programa, tipos, efeitos, unidade, literais)
     fecha
   fecha
 fecha
@@ -107,7 +162,8 @@ campo baixa_campo(
   programa: Programa,
   tipos: TabelaTipos,
   efeitos: TabelaEfeitos,
-  unidade: UnidadeIr
+  unidade: UnidadeIr,
+  literais: Lista<EntradaIndiceIr>
 ) -> Nada ::
   solta campo_ir := CampoIr {
     nome: campo_resolvido(efeitos, programa, campo.nome),
@@ -121,9 +177,9 @@ campo baixa_campo(
     instrucoes: lista<InstrucaoIr>()
   }
   lista_coloca(campo_ir.blocos, entrada)
-  registra_nome(unidade, campo_ir.nome)
 
   solta contexto := ContextoIr {
+    literais: literais,
     programa: programa,
     programas: programas,
     unidade: unidade,
@@ -579,7 +635,10 @@ fecha
 
 campo emite_constante(contexto: ContextoIr, valor: ValorIr) -> U32 ::
   guarda destino := novo_local(contexto, tipo_valor_ir(valor))
-  registra_constante(contexto.unidade, "", valor)
+  guarda posicao := U32(lista_tamanho(contexto.unidade.constantes))
+  veja indice_ir_insere(contexto.literais, chave_literal_ir(valor), posicao) ::
+    lista_coloca(contexto.unidade.constantes, ConstanteIr { nome: "", valor: valor })
+  fecha
   emite(contexto, IrConst(destino, valor))
   devolve destino
 fecha

@@ -33,25 +33,50 @@ selo OpcodeBytecode ::
   BcSyscall
 fecha
 
+molde IndicesSvbc ::
+  nomes: Lista<EntradaIndiceIr>
+  campos: Lista<EntradaIndiceIr>
+  constantes: Lista<EntradaIndiceIr>
+fecha
+
 campo emite_svbc(unidade: UnidadeIr) -> Bytes ::
-  prepara_nomes(unidade)
+  guarda indices := prepara_indices_svbc(unidade)
   solta bytes := bytes_novo()
 
   bytes_coloca_texto(bytes, SvbcMagic)
   bytes_coloca_u32(bytes, SvbcVersao)
   emite_nomes(bytes, unidade)
   emite_tabela_constantes(bytes, unidade)
-  emite_campos(bytes, unidade)
-  emite_codigo(bytes, unidade)
+  emite_campos(bytes, unidade, indices)
+  emite_codigo(bytes, unidade, indices)
 
   devolve bytes
 fecha
 
-campo prepara_nomes(unidade: UnidadeIr) -> Nada ::
+campo prepara_indices_svbc(unidade: UnidadeIr) -> IndicesSvbc ::
+  guarda indices := IndicesSvbc {
+    nomes: lista<EntradaIndiceIr>(),
+    campos: lista<EntradaIndiceIr>(),
+    constantes: lista<EntradaIndiceIr>()
+  }
+  solta posicao: U32 := 0
+  para cada nome em unidade.nomes ::
+    indice_ir_insere(indices.nomes, nome, posicao)
+    vira posicao := posicao + 1
+  fecha
+  vira posicao := 0
+  para cada constante em unidade.constantes ::
+    indice_ir_insere(indices.constantes, chave_literal_ir(constante.valor), posicao)
+    vira posicao := posicao + 1
+  fecha
+
+  vira posicao := 0
   para cada campo em unidade.campos ::
-    adiciona_nome_unico(unidade.nomes, campo.nome)
+    indice_ir_insere(indices.campos, campo.nome, posicao)
+    vira posicao := posicao + 1
+    adiciona_nome_unico(unidade.nomes, campo.nome, indices)
     para cada efeito em campo.efeitos ::
-      adiciona_nome_unico(unidade.nomes, efeito)
+      adiciona_nome_unico(unidade.nomes, efeito, indices)
     fecha
   fecha
 
@@ -59,20 +84,18 @@ campo prepara_nomes(unidade: UnidadeIr) -> Nada ::
     para cada bloco em campo.blocos ::
       para cada instrucao em bloco.instrucoes ::
         veja instrucao e IrSyscall ::
-          adiciona_nome_unico(unidade.nomes, instrucao.nome)
+          adiciona_nome_unico(unidade.nomes, instrucao.nome, indices)
         fecha
       fecha
     fecha
   fecha
+  devolve indices
 fecha
 
-campo adiciona_nome_unico(nomes: Lista<Texto>, nome: Texto) -> Nada ::
-  para cada atual em nomes ::
-    veja atual == nome ::
-      devolve nulo
-    fecha
+campo adiciona_nome_unico(nomes: Lista<Texto>, nome: Texto, indices: IndicesSvbc) -> Nada ::
+  veja indice_ir_insere(indices.nomes, nome, U32(lista_tamanho(nomes))) ::
+    lista_coloca(nomes, nome)
   fecha
-  lista_coloca(nomes, nome)
 fecha
 
 campo emite_nomes(bytes: Bytes, unidade: UnidadeIr) -> Nada ::
@@ -117,26 +140,26 @@ campo emite_constante_svbc(bytes: Bytes, valor: ValorIr) -> Nada ::
   fecha
 fecha
 
-campo emite_campos(bytes: Bytes, unidade: UnidadeIr) -> Nada ::
+campo emite_campos(bytes: Bytes, unidade: UnidadeIr, indices: IndicesSvbc) -> Nada ::
   bytes_coloca_u32(bytes, U32(lista_tamanho(unidade.campos)))
   solta entrada: U64 := 0
 
   para cada campo em unidade.campos ::
-    bytes_coloca_u32(bytes, indice_nome(unidade.nomes, campo.nome))
+    bytes_coloca_u32(bytes, indice_ir_busca(indices.nomes, campo.nome, 0))
     bytes_coloca_u64(bytes, entrada)
     bytes_coloca_u32(bytes, U32(lista_tamanho(campo.locais)))
     bytes_coloca_u32(bytes, campo.parametros)
     bytes_coloca_u32(bytes, U32(lista_tamanho(campo.efeitos)))
 
     para cada efeito em campo.efeitos ::
-      bytes_coloca_u32(bytes, indice_nome(unidade.nomes, efeito))
+      bytes_coloca_u32(bytes, indice_ir_busca(indices.nomes, efeito, 0))
     fecha
 
     vira entrada := entrada + conta_instrucoes(campo)
   fecha
 fecha
 
-campo emite_codigo(bytes: Bytes, unidade: UnidadeIr) -> Nada ::
+campo emite_codigo(bytes: Bytes, unidade: UnidadeIr, indices: IndicesSvbc) -> Nada ::
   solta total: U64 := 0
   para cada campo em unidade.campos ::
     vira total := total + conta_instrucoes(campo)
@@ -156,7 +179,7 @@ campo emite_codigo(bytes: Bytes, unidade: UnidadeIr) -> Nada ::
     guarda offsets: Lista<U64> := offsets_blocos_svbc(campo, base)
     para cada bloco em campo.blocos ::
       para cada instrucao em bloco.instrucoes ::
-        emite_ir(bytes, unidade, campo, offsets, base, instrucao, ip)
+        emite_ir(bytes, indices, campo, offsets, base, instrucao, ip)
         vira ip := ip + conta_instrucao_ir(instrucao)
       fecha
     fecha
@@ -217,7 +240,7 @@ fecha
 
 campo emite_ir(
   bytes: Bytes,
-  unidade: UnidadeIr,
+  indices: IndicesSvbc,
   campo_atual: CampoIr,
   offsets: Lista<U64>,
   base: U64,
@@ -225,7 +248,7 @@ campo emite_ir(
   ip: U64
 ) -> Nada ::
   veja instrucao e IrConst ::
-    emite_instrucao_svbc(bytes, BcConst, indice_constante(unidade.constantes, instrucao.valor), 0, 0, ip)
+    emite_instrucao_svbc(bytes, BcConst, indice_ir_busca(indices.constantes, chave_literal_ir(instrucao.valor), 0), 0, 0, ip)
     emite_instrucao_svbc(bytes, BcGuarda, instrucao.destino, 0, 0, ip + 1)
     devolve nulo
   fecha
@@ -249,7 +272,7 @@ campo emite_ir(
     emite_instrucao_svbc(
       bytes,
       BcChama,
-      indice_campo(unidade.campos, instrucao.campo),
+      indice_ir_busca(indices.campos, instrucao.campo, U32(lista_tamanho(indices.campos))),
       U32(lista_tamanho(instrucao.argumentos)),
       0,
       ip + deslocamento_chamada
@@ -263,7 +286,7 @@ campo emite_ir(
     emite_instrucao_svbc(
       bytes,
       BcSyscall,
-      indice_nome(unidade.nomes, instrucao.nome),
+      indice_ir_busca(indices.nomes, instrucao.nome, 0),
       U32(lista_tamanho(instrucao.argumentos)),
       0,
       ip + deslocamento_syscall
@@ -347,39 +370,6 @@ campo ip_do_bloco(campo_atual: CampoIr, offsets: Lista<U64>, base: U64, bloco_no
     vira indice := indice + 1
   fecha
   devolve U32(base)
-fecha
-
-campo indice_nome(nomes: Lista<Texto>, nome: Texto) -> U32 ::
-  solta indice: U32 := 0
-  para cada atual em nomes ::
-    veja atual == nome ::
-      devolve indice
-    fecha
-    vira indice := indice + 1
-  fecha
-  devolve 0
-fecha
-
-campo indice_campo(campos: Lista<CampoIr>, nome: Texto) -> U32 ::
-  solta indice: U32 := 0
-  para cada campo em campos ::
-    veja campo.nome == nome ::
-      devolve indice
-    fecha
-    vira indice := indice + 1
-  fecha
-  devolve U32(lista_tamanho(campos))
-fecha
-
-campo indice_constante(constantes: Lista<ConstanteIr>, valor: ValorIr) -> U32 ::
-  solta indice: U32 := 0
-  para cada constante em constantes ::
-    veja valor_ir_igual(constante.valor, valor) ::
-      devolve indice
-    fecha
-    vira indice := indice + 1
-  fecha
-  devolve 0
 fecha
 
 campo opcode_binario(operador: Texto) -> OpcodeBytecode ::

@@ -172,6 +172,14 @@ campo infere_expressao(
 fecha
 
 campo assinatura_busca(tabela: TabelaTipos, programa: Programa, nome: Texto, referencia: Span) -> Talvez<AssinaturaCampo> ::
+  // Somente homonimos ou imports com apelido precisam de resolucao por modulo.
+  veja nao mapa_tem(tabela.homonimos, nome) ::
+    solta restrito := nao
+    para cada uso em programa.usos ::
+      veja uso.apelido != "" :: vira restrito := sim fecha
+    fecha
+    veja nao restrito :: devolve mapa_pega(tabela.campos, nome) fecha
+  fecha
   veja programa.modulo != "" ::
     guarda local := mapa_pega(tabela.campos, programa.modulo + "." + nome)
     veja local e Algo ::

@@ -38,6 +38,7 @@ molde TabelaTipos ::
   tipos: Mapa<Texto, Tipo>
   declarados: Mapa<Texto, Tipo>
   campos: Mapa<Texto, AssinaturaCampo>
+  homonimos: Mapa<Texto, Bit>
   membros: Mapa<Texto, Tipo>
   diagnosticos: Lista<Diagnostico>
 fecha
@@ -69,6 +70,7 @@ campo tabela_tipos_base() -> TabelaTipos ::
     tipos: mapa<Texto, Tipo>(),
     declarados: mapa<Texto, Tipo>(),
     campos: mapa<Texto, AssinaturaCampo>(),
+    homonimos: mapa<Texto, Bit>(),
     membros: mapa<Texto, Tipo>(),
     diagnosticos: lista<Diagnostico>()
   }
@@ -245,8 +247,12 @@ campo registra_assinatura(tabela: TabelaTipos, modulo: Texto, assinatura: Assina
 
   mapa_coloca(tabela.campos, chave, assinatura)
 
-  veja chave != assinatura.nome e nao mapa_tem(tabela.campos, assinatura.nome) ::
-    mapa_coloca(tabela.campos, assinatura.nome, assinatura)
+  veja chave != assinatura.nome ::
+    veja mapa_tem(tabela.campos, assinatura.nome) ::
+      mapa_coloca(tabela.homonimos, assinatura.nome, sim)
+    outro ::
+      mapa_coloca(tabela.campos, assinatura.nome, assinatura)
+    fecha
   fecha
 fecha
 

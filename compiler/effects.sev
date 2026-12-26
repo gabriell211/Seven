@@ -250,6 +250,9 @@ campo campo_resolvido(tabela: TabelaEfeitos, programa: Programa, nome: Texto) ->
 fecha
 
 campo assinatura_efeitos_busca(tabela: TabelaEfeitos, programa: Programa, nome: Texto) -> Talvez<AssinaturaEfeitos> ::
+  veja nao mapa_tem(tabela.homonimos, nome) ::
+    devolve mapa_pega(tabela.assinaturas, nome)
+  fecha
   veja programa.modulo != "" ::
     guarda local := mapa_pega(tabela.assinaturas, programa.modulo + "." + nome)
     veja local e Algo ::

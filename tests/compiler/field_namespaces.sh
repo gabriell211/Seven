@@ -114,3 +114,26 @@ verify_module_order() {
 
 verify_module_order a b
 verify_module_order b a
+
+# Typed literal keys must distinguish text, numbers, bits and the empty string.
+cat > "$out/literals.sev" <<'EOF_SEV'
+modulo literals
+const Repetido: Num := 42
+const MesmoValor: Num := 42
+campo inicio() -> Num ::
+  guarda texto_numero := "42"
+  guarda flag := sim
+  veja texto_numero != texto(Repetido) :: devolve 1 fecha
+  veja sys_texto_tamanho("") != 0 :: devolve 2 fecha
+  veja flag != sim :: devolve 3 fecha
+  veja MesmoValor != 42 :: devolve 4 fecha
+  devolve Repetido
+fecha
+EOF_SEV
+for build in first repeat; do
+  "$host" "$stage2" "$out/literals.sev" "$out/$build.svbc"
+done
+cmp "$out/first.svbc" "$out/repeat.svbc"
+result=0
+"$host" "$out/first.svbc" || result=$?
+test "$result" = 42
