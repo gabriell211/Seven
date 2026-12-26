@@ -9,7 +9,14 @@ if [[ -z "$chrome" ]]; then
 fi
 
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# Chrome helpers can finish flushing the profile after the parent exits.
+# Retry only transient filesystem errors and report a persistent cleanup failure.
+cleanup_browser() {
+  node -e 'require("node:fs").rmSync(process.argv[1], {
+    recursive: true, force: true, maxRetries: 12, retryDelay: 100
+  })' "$work"
+}
+trap cleanup_browser EXIT
 "$seven" web build examples/frontend-counter/app.sev "$work/counter"
 
 node --input-type=module - "$chrome" "$work" <<'JS'
