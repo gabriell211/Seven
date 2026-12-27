@@ -30,15 +30,42 @@ fecha
 campo pedido_de_compilacao(argumentos: Lista<Texto>) -> PedidoCompilacao toca ambiente, disco ::
   guarda manifesto := argumento_compilacao(argumentos, 0, "seven.pkg")
   guarda saida := argumento_compilacao(argumentos, 1, "")
-  guarda pacote := pacote_carrega(manifesto)
+  guarda pacote := pacote_entrada_compilacao(manifesto)
+  solta modo := "seguro"
+  veja argumento_compilacao(argumentos, 2, "") == "--check" ::
+    vira modo := "verifica"
+  fecha
 
   devolve PedidoCompilacao {
     pacote: pacote,
     entrada: pacote.entrada,
     alvo: pacote.alvo,
-    modo: "seguro",
+    modo: modo,
     saida: saida
   }
+fecha
+
+campo pacote_entrada_compilacao(caminho: Texto) -> Pacote toca disco ::
+  guarda comprimento := sys_texto_tamanho(caminho)
+  veja comprimento >= 4 ::
+    veja sys_texto_fatia(caminho, comprimento - 4, comprimento) == ".sev" ::
+      solta fontes := lista<Texto>()
+      lista_coloca(fontes, caminho)
+      devolve Pacote {
+        nome: "seven-source",
+        versao: "1.0.0",
+        criador: "",
+        entrada: "inicio",
+        alvo: "svbc",
+        indice_fontes: "",
+        fontes: fontes,
+        exemplos: lista<Texto>(),
+        dependencias: lista<DependenciaPacote>()
+      }
+    fecha
+  fecha
+
+  devolve pacote_carrega(caminho)
 fecha
 
 campo argumento_compilacao(argumentos: Lista<Texto>, indice: U64, padrao: Texto) -> Texto ::
@@ -50,7 +77,36 @@ campo argumento_compilacao(argumentos: Lista<Texto>, indice: U64, padrao: Texto)
 fecha
 
 campo compila(pedido: PedidoCompilacao) -> SaidaCompilacao toca disco ::
+  veja pedido.pacote.indice_fontes == "" ::
+    veja lista_tamanho(pedido.pacote.fontes) == 0 ::
+      solta diagnosticos := lista<Diagnostico>()
+      lista_coloca(diagnosticos, erro("SV-FONTE-VAZIA", "nenhum arquivo fonte informado", pedido.entrada, 1, 1))
+      devolve Falhou(diagnosticos)
+    fecha
+  fecha
+  para cada arquivo em pedido.pacote.fontes ::
+    veja nao sys_arquivo_existe(arquivo) ::
+      solta ausente := lista<Diagnostico>()
+      lista_coloca(ausente, erro("SV-FONTE-AUSENTE", "arquivo fonte nao encontrado", arquivo, 1, 1))
+      devolve Falhou(ausente)
+    fecha
+  fecha
   guarda fontes := fonte_carrega_pacote(pedido.pacote)
+  veja lista_tamanho(fontes.arquivos) == 0 ::
+    solta diagnosticos := lista<Diagnostico>()
+    lista_coloca(diagnosticos, erro("SV-FONTE-VAZIA", "nenhum arquivo fonte carregado", pedido.entrada, 1, 1))
+    devolve Falhou(diagnosticos)
+  fecha
+  veja pedido.pacote.nome == "seven-source" e lista_tamanho(pedido.pacote.fontes) == 1 ::
+    guarda origem: Texto := lista_pega(pedido.pacote.fontes, 0)
+    para cada fonte em fontes.arquivos ::
+      veja fonte.caminho == origem e fonte_vazia(fonte.texto) ::
+        solta vazia := lista<Diagnostico>()
+        lista_coloca(vazia, erro("SV-FONTE-VAZIA", "arquivo fonte vazio", origem, 1, 1))
+        devolve Falhou(vazia)
+      fecha
+    fecha
+  fecha
   guarda tokens := varre_unidade(fontes)
   guarda sintaxe := monta_unidade(tokens)
 
@@ -63,6 +119,10 @@ campo compila(pedido: PedidoCompilacao) -> SaidaCompilacao toca disco ::
 
   veja diagnosticos_tem_erros(diagnosticos) ::
     devolve Falhou(diagnosticos)
+  fecha
+
+  veja pedido.modo == "verifica" ::
+    devolve Sucesso("")
   fecha
 
   guarda meio := baixa_ir(sintaxe.programas, semantica.tipos, semantica.efeitos)
@@ -83,6 +143,17 @@ campo compila(pedido: PedidoCompilacao) -> SaidaCompilacao toca disco ::
   fecha
 
   devolve Sucesso(caminho)
+fecha
+
+campo fonte_vazia(conteudo: Texto) -> Bit ::
+  solta pos: U64 := 0
+  gira pos < sys_texto_tamanho(conteudo) ::
+    veja nao caractere_espaco(sys_texto_caractere(conteudo, pos)) ::
+      devolve nao
+    fecha
+    vira pos := pos + 1
+  fecha
+  devolve sim
 fecha
 
 campo caminho_saida(pedido: PedidoCompilacao) -> Texto ::

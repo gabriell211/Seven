@@ -1,5 +1,5 @@
 #ifndef _WIN32
-#define _POSIX_C_SOURCE 200112L
+#define _POSIX_C_SOURCE 200809L
 #endif
 
 #include <stdio.h>
@@ -52,6 +52,8 @@ typedef struct Instr { uint8_t op; uint32_t a,b; } Instr;
 typedef struct Image { String *names,*texts; uint32_t *nums; Value *consts; Field *fields; Instr *code; uint32_t name_count,text_count,num_count,const_count,field_count,code_count; int stable; } Image;
 typedef struct Frame { uint32_t field, ret_ip; Value *locals; uint32_t local_count; } Frame;
 typedef struct VM { Image *img; Value *stack; size_t sp, stack_cap; Frame *frames; size_t fp, frame_cap; uint32_t field, ip; Value *locals; uint32_t local_count; int arg_count; char **args; int failed; char error[512]; } VM;
+
+static const char *seven_executable_dir = ".";
 
 static void die(const char *msg) { fprintf(stderr,"genesis-host: %s\n",msg); exit(1); }
 static void *xmalloc(size_t n){ void *p=malloc(n?n:1); if(!p) die("out of memory"); return p; }
@@ -110,4 +112,18 @@ static Value v_bytes(Bytes*b){Value v={0};v.tag=V_BYTES;v.as.bytes=b;return v;}
 static Value v_iter(Iter*i){Value v={0};v.tag=V_ITER;v.as.iter=i;return v;}
 
 static int truth(Value v){ switch(v.tag){case V_NULL:return 0;case V_INT:return v.as.i!=0;case V_BOOL:return v.as.b;case V_STRING:return v.as.s.len>0;case V_BYTES:return v.as.bytes->len>0;case V_LIST:return v.as.list->len>0;case V_OBJECT:return v.as.obj->len>0;case V_ITER:return v.as.iter->index<v.as.iter->list->len;}return 0; }
-static int64_t number(Value v){ if(v.tag==V_INT)return v.as.i;if(v.tag==V_BOOL)return v.as.b;if(v.tag==V_STRING){char *e=0; long long x=strtoll(v.as.s.data,&e,0);return e==v.as.s.data?0:x;}return 0; }
+static int64_t number(Value v) {
+  if (v.tag == V_INT) return v.as.i;
+  if (v.tag == V_BOOL) return v.as.b;
+  if (v.tag != V_STRING || v.as.s.len == 0) return 0;
+
+  // A String may be a view into a longer buffer without a terminating NUL.
+  if (v.as.s.len == 1) {
+    char ch = v.as.s.data[0];
+    return ch >= '0' && ch <= '9' ? ch - '0' : 0;
+  }
+  char *bounded = cstr(v.as.s);
+  int64_t result = strtoll(bounded, NULL, 0);
+  free(bounded);
+  return result;
+}

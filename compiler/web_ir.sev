@@ -55,7 +55,7 @@ campo marca_campo_web(unidade: UnidadeIr, alcancaveis: Lista<Texto>, nome: Texto
 
       veja instrucao e IrChama ::
         marca_campo_web(unidade, alcancaveis, instrucao.campo)
-        veja instrucao.campo == "frontend_escuta" ou instrucao.campo == "frontend_fetch_texto" ::
+        veja instrucao.campo == "frontend_escuta" ou instrucao.campo == "frontend_fetch_texto" ou instrucao.campo == "fetch_texto" ou instrucao.campo == "fetch_json" ::
           guarda handler := handler_web_constante(bloco.instrucoes, indice, instrucao.argumentos)
           veja handler != "" ::
             marca_campo_web(unidade, alcancaveis, handler)

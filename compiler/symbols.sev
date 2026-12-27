@@ -143,6 +143,10 @@ campo registra_simbolo(tabela: TabelaSimbolos, novo: Simbolo) -> Nada ::
   fecha
 
   mapa_coloca(tabela.simbolos, novo.caminho, novo)
+
+  veja novo.caminho != novo.nome e nao mapa_tem(tabela.simbolos, novo.nome) ::
+    mapa_coloca(tabela.simbolos, novo.nome, novo)
+  fecha
 fecha
 
 campo resolve_usos(tabela: TabelaSimbolos, programa: Programa, pacote: Pacote) -> Nada ::
@@ -221,4 +225,21 @@ campo span_programa(programa: Programa) -> Span ::
     linha: 1,
     coluna: 1
   }
+fecha
+
+campo campo_importado_explicito(programa: Programa, expressao: Expressao) -> Texto ::
+  veja expressao e ExprEspecializa ::
+    devolve campo_importado_explicito(programa, expressao.valor.alvo)
+  fecha
+  veja expressao e ExprAcesso ::
+    veja expressao.valor.base e ExprNome ::
+      guarda apelido := expressao.valor.base.valor.nome
+      para cada uso em programa.usos ::
+        veja uso.apelido != "" e uso.apelido == apelido ::
+          devolve uso.caminho + "." + expressao.valor.membro
+        fecha
+      fecha
+    fecha
+  fecha
+  devolve ""
 fecha

@@ -1,199 +1,62 @@
-# Seven Toolchain
+# Ferramentas da Seven 1.0
 
-## Contrato
+A candidata para Windows x64 e Linux x64 distribui o compilador em Seven
+como `seven.stage2.svbc`. O executável `seven` é o host Genesis, compilado
+em C. Ele carrega as imagens da pasta do próprio executável. Mantenha
+`bin`, `std`, `PROVENANCE` e `SHA256SUMS` juntos na raiz da instalação.
 
-A toolchain oficial vive em Seven. Compilador, runtime, verificadores,
-instalador, formatter, testes, LSP, pacotes e release sao implementados em
-`.sev`.
+## Primeira execução
 
-Arquivos PowerShell nao fazem parte do caminho oficial e sao rejeitados pelo CI
-e por `seven verify production`.
+Confira o SHA-256 do pacote. No Windows, o MSI instala em
+`%ProgramFiles%\Seven` e acrescenta `bin` ao PATH da máquina. Abra outro
+terminal após a instalação. No Linux, extraia o `tar.gz` e acrescente
+`seven-1.0.0-linux-x64/bin` ao PATH.
 
-## Fontes principais
-
-```text
-compiler/seven.sev
-compiler/driver.sev
-compiler/toolchain/command.sev
-compiler/toolchain/cli.sev
-compiler/toolchain/installer.sev
-compiler/toolchain/installer_builder.sev
-compiler/toolchain/native_build.sev
-compiler/toolchain/formatter.sev
-compiler/toolchain/test_runner.sev
-compiler/toolchain/lsp_server.sev
-compiler/toolchain/release.sev
-compiler/toolchain/bootstrap_chain.sev
-compiler/toolchain/verify.sev
-compiler/toolchain/production_audit.sev
-runtime/installer/seven.sev
-runtime/platform/native/target.sev
-runtime/platform/native/linker.sev
-runtime/platform/svbc/install.sev
-std/os/install.sev
-```
-
-## CLI
+Execute estes comandos a partir de uma cópia do repositório para usar os
+exemplos incluídos no código-fonte.
 
 ```text
 seven --version
-seven check <arquivo.sev|seven.pkg>
-seven build <arquivo.sev|seven.pkg> <saida.svbc>
-seven run <arquivo.sev|seven.pkg>
-seven test
-seven bench
-seven fmt
-seven lint
-seven doc
-seven repl
-seven debug
-seven profile
 seven doctor
-seven install [prefixo]
-seven uninstall [prefixo]
-seven installer windows-x64 [diretorio]
-seven installer linux-x64 [diretorio]
-seven lsp
-seven pkg add
-seven pkg remove
-seven pkg verify
-seven pkg install
-seven target list
-seven web build <entrada.sev> [diretorio]
-seven web serve <diretorio> [porta]
-seven serve <diretorio> [porta]
-seven release
-seven verify foundation
-seven verify bootstrap
-seven verify production
+seven check examples/hello.sev
+seven build examples/hello.sev hello.svbc
+seven run examples/hello.sev
+seven web build examples/web_dev.sev web-dev
 ```
 
-## Compilacao
+| Comando | Resultado esperado |
+| --- | --- |
+| `--version` | Exibe a versão do pacote |
+| `doctor` | Confere as imagens do compilador e da Web e a presença da biblioteca padrão |
+| `check` | Valida o código sem gravar o programa compilado |
+| `build` | Gera a imagem [SVBC v1](bytecode.md) no caminho indicado |
+| `run` | Compila e executa o programa, devolvendo o código de saída de `inicio` |
+| `web build` | Gera o WebAssembly, o manifesto, o carregador e o HTML da aplicação |
 
-```text
-pedido_de_compilacao
-  -> fonte
-  -> lexer
-  -> parser
-  -> semantica
-  -> IR
-  -> SVBC
-  -> VM ou backend nativo
-```
+Para uma aplicação externa ao repositório, substitua os caminhos dos exemplos
+pelos seus arquivos. `check`, `build` e `run` também aceitam o manifesto
+`.pkg` de uma aplicação. O índice `seven.sources` da raiz reúne fontes de
+vários executáveis. O comando `seven check` na raiz usa o manifesto
+`seven.pkg` e o índice `seven-cli.sources`, restrito à CLI e às suas dependências.
+O CI regenera esse índice e verifica a igualdade dos dois arquivos.
+Para reconstruir a CLI, siga o [bootstrap](bootstrap.md)
+e os testes de [pacotes individuais](../tests/compiler/self_hosted_packages.sh).
 
-`seven build` respeita a entrada e o caminho de saida informados. A escrita de
-SVBC e de executaveis nativos e binaria, sem conversao dos bytes para texto.
+## Desenvolvimento Web e recursos em avaliação
 
-## Bootstrap
+Use `seven web serve web-dev 7070` para abrir o resultado em
+[localhost](http://127.0.0.1:7070/) durante o desenvolvimento. Veja o
+[guia Web](web-development.md) e o [contrato de estabilidade](stability.md).
 
-```text
-seed/genesis.svhex -> seven0 -> seven -> seven.self
-```
+O código-fonte em `compiler/toolchain/` inclui operações experimentais para
+testes, formatação, LSP, gestão de pacotes e publicação. Consulte `seven --help`
+para ver os comandos do pacote instalado. A extensão VSIX fornece gramática
+TextMate e configuração do editor. A publicação dos pacotes oficiais é feita
+pelo [fluxo de release](../.github/workflows/release.yml).
 
-Artefatos esperados:
+## Remoção
 
-```text
-build/seven0.svbc
-build/seven.svbc
-build/seven.self.svbc
-build/seven.host.svbc
-build/seven.launcher.svbc
-build/seven.installer.svbc
-```
-
-## Backend nativo
-
-Os alvos oficiais iniciais sao:
-
-```text
-windows-x64 / PE
-linux-x64   / ELF
-```
-
-`AlvoNativo` define arquitetura, entrada, formato, subsistema, imports de
-plataforma e recursos. O backend valida os recursos e grava o artefato como
-bytes. Executaveis ELF recebem permissao de execucao.
-
-O compilador Windows incorpora `brand/seven.ico`. O instalador Windows usa a
-entrada `instalador_inicio` e incorpora o mesmo ICO. O Linux instala
-`brand/seven-mark.svg` no tema de icones e inclui o ICO no payload.
-
-## Instalador
-
-### Geracao
-
-```text
-seven build runtime/installer/seven.sev build/seven.installer.svbc
-seven installer windows-x64
-seven installer linux-x64
-```
-
-### Windows
-
-- prefixo: `%LOCALAPPDATA%\Programs\Seven`;
-- PATH do usuario;
-- atalho no Menu Iniciar;
-- associacao `.sev`;
-- registro de desinstalacao;
-- compilador, SVBC, stdlib, licenca, aviso e icones no payload.
-
-### Linux
-
-- prefixo: `~/.local/share/seven`;
-- link `~/.local/bin/seven`;
-- arquivo `seven.desktop`;
-- MIME `text/x-seven`;
-- icone SVG em `hicolor/scalable/apps`;
-- compilador, SVBC, stdlib, licenca, aviso e ICO no payload.
-
-Todas as operacoes passam por intrinsecos Seven tipados. O instalador nao chama
-shell, npm, Python, Rust, Go, C/C++ ou PowerShell.
-
-## Release
-
-`seven release` gera:
-
-- compilador nativo Windows e Linux;
-- checksums SHA-256;
-- instalador Windows e Linux;
-- manifestos de pacote;
-- SBOM;
-- icones oficiais;
-- imagens SVBC do compilador, host e launcher.
-
-A assinatura de release permanece um gate separado. Um release nao deve ser
-marcado como self-hosted enquanto a equivalencia deterministica entre `seven` e
-`seven.self` nao estiver comprovada.
-
-## Verificacao
-
-```text
-seven verify foundation
-seven verify bootstrap
-seven verify production
-```
-
-O gate de producao verifica, entre outros pontos:
-
-- ausencia de scripts PowerShell;
-- CI chamando `seven` diretamente;
-- SVBC produtivo;
-- equivalencia do bootstrap;
-- compilador, runtime, LSP, pacotes e stdlib;
-- backend nativo;
-- instaladores Windows/Linux;
-- ICO e SVG oficiais;
-- checksums e release.
-
-## CI
-
-`.github/workflows/foundation.yml`:
-
-1. rejeita os antigos arquivos da ponte;
-2. chama `bin/seven.exe` diretamente;
-3. verifica fontes `.sev`;
-4. materializa imagens SVBC;
-5. executa os tres gates;
-6. gera compiladores e instaladores;
-7. valida os bundles em Windows e Linux;
-8. publica os bundles como artifact do workflow.
+No Windows, remova a Seven em Aplicativos instalados. No Linux, retire
+a pasta `bin` do PATH e remova o diretório extraído depois de preservar
+eventuais arquivos pessoais. A extensão do VS Code é instalada e removida
+separadamente.

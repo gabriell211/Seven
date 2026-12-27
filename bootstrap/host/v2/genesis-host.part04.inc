@@ -41,6 +41,7 @@ static int vm_run(Image *im, int argc, char **argv) {
   int entry = field_index_entry(im);
   if (entry < 0) die("entry field inicio missing");
 
+  if (im->fields[entry].params > 1) die("invalid entry signature");
   vm.field = (uint32_t)entry;
   vm.ip = im->fields[entry].entry;
   vm.local_count = im->fields[entry].locals;
@@ -147,10 +148,10 @@ static int vm_run(Image *im, int argc, char **argv) {
       }
       case 15: {
         int64_t n = number(pop(&vm));
-        if (n < 0) { vm_fail(&vm, "negative byte block size"); break; }
+        if (n < 0 || n > 67108864) { vm_fail(&vm, "byte block size out of bounds"); break; }
         Bytes *b = bytes_new();
         bytes_reserve(b, (size_t)n);
-        memset(b->data, 0, (size_t)n);
+        if (n) memset(b->data, 0, (size_t)n);
         b->len = (size_t)n;
         push(&vm, v_bytes(b));
         break;
@@ -184,7 +185,7 @@ static int vm_run(Image *im, int argc, char **argv) {
           vm_dynamic_call(&vm, in.b, base);
           break;
         }
-        Value out = syscall(&vm, syscall_nome, vm.stack + base, in.b);
+        Value out = syscall(&vm, syscall_nome, in.b ? vm.stack + base : NULL, in.b);
         vm.sp = base;
         if (!vm.failed) push(&vm, out);
         break;
@@ -223,112 +224,112 @@ static char *dirname_dup_c(const char *path) {
   const char *last = last_slash;
   if (last_backslash && (!last || last_backslash > last)) last = last_backslash;
   if (!last) return str_c(".").data;
+  if (last == path) return str_n(path, 1).data;
   return str_n(path, (size_t)(last - path)).data;
 }
 
-static const char *default_launcher_image(const char *executable_path) {
-  static const char *repo_launcher = "build/seven.launcher.svbc";
-  static const char *local_launcher = "seven.launcher.svbc";
-  static const char *bin_launcher = "bin/seven.launcher.svbc";
-  static char *sibling_launcher = NULL;
-
-  if (path_exists_c(repo_launcher)) return repo_launcher;
-  if (path_exists_c(local_launcher)) return local_launcher;
-  if (path_exists_c(bin_launcher)) return bin_launcher;
-
-  char *dir = dirname_dup_c(executable_path);
-  sibling_launcher = path_join_c(dir, "seven.launcher.svbc");
-  free(dir);
-  if (path_exists_c(sibling_launcher)) return sibling_launcher;
-
-  return repo_launcher;
+// Resolve the actual binary even when invoked through PATH or a symbolic link.
+static char *executable_directory(void) {
+  char path[32768];
+#ifdef _WIN32
+  DWORD n = GetModuleFileNameA(NULL, path, (DWORD)sizeof(path));
+  if (!n || n >= sizeof(path)) die("cannot locate executable");
+#else
+  ssize_t n = readlink("/proc/self/exe", path, sizeof(path));
+  if (n <= 0 || (size_t)n >= sizeof(path)) die("cannot locate executable");
+#endif
+  path[n] = 0;
+  return dirname_dup_c(path);
 }
 
-static const char *default_compiler_image(const char *executable_path) {
-  static const char *repo_compiler = "build/seven.stage2.svbc";
-  static const char *local_compiler = "seven.stage2.svbc";
-  static const char *bin_compiler = "bin/seven.stage2.svbc";
-  static char *sibling_compiler = NULL;
-
-  if (path_exists_c(repo_compiler)) return repo_compiler;
-  if (path_exists_c(local_compiler)) return local_compiler;
-  if (path_exists_c(bin_compiler)) return bin_compiler;
-
-  char *dir = dirname_dup_c(executable_path);
-  sibling_compiler = path_join_c(dir, "seven.stage2.svbc");
-  free(dir);
-  if (path_exists_c(sibling_compiler)) return sibling_compiler;
-
-  return repo_compiler;
+static char *installed_image(const char *name) {
+  return path_join_c(seven_executable_dir, name);
 }
 
-static const char *default_webbuild_image(const char *executable_path) {
-  static const char *repo_webbuild = "build/seven.webbuild.svbc";
-  static const char *local_webbuild = "seven.webbuild.svbc";
-  static const char *bin_webbuild = "bin/seven.webbuild.svbc";
-  static char *sibling_webbuild = NULL;
-
-  if (path_exists_c(repo_webbuild)) return repo_webbuild;
-  if (path_exists_c(local_webbuild)) return local_webbuild;
-  if (path_exists_c(bin_webbuild)) return bin_webbuild;
-
-  char *dir = dirname_dup_c(executable_path);
-  sibling_webbuild = path_join_c(dir, "seven.webbuild.svbc");
-  free(dir);
-  if (path_exists_c(sibling_webbuild)) return sibling_webbuild;
-
-  return repo_webbuild;
+static char *run_output;
+static void cleanup_run_output(void) {
+  if (run_output) {
+    remove(run_output);
+    free(run_output);
+    run_output = NULL;
+  }
 }
 
-static const char *default_webserve_image(const char *executable_path) {
-  static const char *repo_webserve = "build/seven.webserve.svbc";
-  static const char *local_webserve = "seven.webserve.svbc";
-  static const char *bin_webserve = "bin/seven.webserve.svbc";
-  static char *sibling_webserve = NULL;
+static char *new_run_output(void) {
+  if (atexit(cleanup_run_output) != 0) die("cannot register cleanup");
+#ifdef _WIN32
+  char dir[MAX_PATH + 1], path[MAX_PATH + 1];
+  DWORD length = GetTempPathA(MAX_PATH + 1, dir);
+  if (!length || length > MAX_PATH || !GetTempFileNameA(dir, "sev", 0, path))
+    die("cannot create temporary image");
+  run_output = str_c(path).data;
+#else
+  const char *dir = getenv("TMPDIR");
+  char *path = path_join_c(dir && *dir ? dir : "/tmp", "seven-XXXXXX");
+  int fd = mkstemp(path);
+  if (fd < 0) die("cannot create temporary image");
+  run_output = path;
+  if (close(fd)) die("cannot close temporary image");
+#endif
+  return run_output;
+}
 
-  if (path_exists_c(repo_webserve)) return repo_webserve;
-  if (path_exists_c(local_webserve)) return local_webserve;
-  if (path_exists_c(bin_webserve)) return bin_webserve;
-
-  char *dir = dirname_dup_c(executable_path);
-  sibling_webserve = path_join_c(dir, "seven.webserve.svbc");
-  free(dir);
-  if (path_exists_c(sibling_webserve)) return sibling_webserve;
-
-  return repo_webserve;
+static void verify_installation(void) {
+  const char *images[] = {"seven.stage2.svbc", "seven.webbuild.svbc", "seven.webserve.svbc"};
+  for (size_t i = 0; i < sizeof(images) / sizeof(images[0]); i++) {
+    char *path = installed_image(images[i]);
+    Image im = load_image(path);
+    if (!im.stable || field_index_entry(&im) < 0) die("invalid installed image");
+    free(path);
+  }
+  char *root = dirname_dup_c(seven_executable_dir);
+  char *std = path_join_c(root, "std/base/lista.sev");
+  if (!path_exists_c(std) || path_is_dir_c(std)) die("standard library not found");
+  free(std);
+  free(root);
 }
 
 int main(int argc, char **argv) {
-  const char *image_path = NULL;
-  int program_argc = 0;
-  char **program_argv = NULL;
+  seven_executable_dir = executable_directory();
+  const char *command = argc > 1 ? argv[1] : "";
+  const char *image_path;
+  int skip = 1;
+  int check = !strcmp(command, "check");
+  int run = !strcmp(command, "run");
+  char *compiler_args[3];
 
-  if (argc >= 2 && has_suffix(argv[1], ".svbc")) {
-    image_path = argv[1];
-    program_argc = argc - 2;
-    program_argv = argv + 2;
-  } else if (argc >= 2 && strcmp(argv[1], "build") == 0) {
-    image_path = default_compiler_image(argv[0]);
-    program_argc = argc - 2;
-    program_argv = argv + 2;
-  } else if (argc >= 3 && strcmp(argv[1], "web") == 0 && strcmp(argv[2], "build") == 0) {
-    image_path = default_webbuild_image(argv[0]);
-    program_argc = argc - 3;
-    program_argv = argv + 3;
-  } else if (argc >= 3 && strcmp(argv[1], "web") == 0 && strcmp(argv[2], "serve") == 0) {
-    image_path = default_webserve_image(argv[0]);
-    program_argc = argc - 3;
-    program_argv = argv + 3;
-  } else if (argc >= 2 && strcmp(argv[1], "serve") == 0) {
-    image_path = default_webserve_image(argv[0]);
-    program_argc = argc - 2;
-    program_argv = argv + 2;
+  if (has_suffix(command, ".svbc")) {
+    image_path = command;
+    skip = 2;
+  } else if (check || run || !strcmp(command, "build")) {
+    if ((check && argc > 3) || (!check && !run && (argc < 3 || argc > 4))) {
+      fprintf(stderr, "usage: seven check <input> | seven build <input> [output]\n");
+      return 2;
+    }
+    image_path = installed_image("seven.stage2.svbc");
+    skip = 2;
+  } else if (!strcmp(command, "web") && argc >= 3 && !strcmp(argv[2], "build")) {
+    image_path = installed_image("seven.webbuild.svbc");
+    skip = 3;
+  } else if (!strcmp(command, "serve") ||
+             (!strcmp(command, "web") && argc >= 3 && !strcmp(argv[2], "serve"))) {
+    image_path = installed_image("seven.webserve.svbc");
+    skip = !strcmp(command, "serve") ? 2 : 3;
   } else {
-    image_path = default_launcher_image(argv[0]);
-    program_argc = argc - 1;
-    program_argv = argv + 1;
+    if (!strcmp(command, "doctor")) verify_installation();
+    image_path = installed_image("seven.launcher.svbc");
   }
 
   Image im = load_image(image_path);
-  return vm_run(&im, program_argc, program_argv);
+  if (!check && !run) return vm_run(&im, argc - skip, argv + skip);
+
+  compiler_args[0] = argc >= 3 ? argv[2] : (char*)"seven.pkg";
+  compiler_args[1] = check ? (char*)"" : new_run_output();
+  compiler_args[2] = (char*)"--check";
+  int code = vm_run(&im, check ? 3 : 2, compiler_args);
+  if (code || check) return code;
+
+  Image program = load_image(run_output);
+  cleanup_run_output();
+  return vm_run(&program, argc > 3 ? argc - 3 : 0, argc > 3 ? argv + 3 : NULL);
 }

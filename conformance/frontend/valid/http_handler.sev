@@ -1,0 +1,18 @@
+modulo conformance.frontend.valid.http_handler
+
+usa std.frontend.http
+usa std.frontend.intrinsics
+
+campo inicio() -> Num toca frontend, rede ::
+  fetch_json("./seven.web.json", "recebe_json")
+  fetch_texto("./index.html", "recebe_texto")
+  devolve 0
+fecha
+
+campo recebe_json() -> Num toca frontend, rede ::
+  devolve frontend_resposta_status()
+fecha
+
+campo recebe_texto() -> Num toca frontend, rede ::
+  devolve frontend_resposta_status()
+fecha

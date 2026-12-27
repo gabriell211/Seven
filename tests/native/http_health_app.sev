@@ -7,39 +7,52 @@ usa std.net.tcp
 
 campo inicio() -> Num toca rede ::
   guarda listener := tcp_escuta("127.0.0.1", 18778)
-  veja listener e Falha ::
-    devolve 10
-  fecha
+  veja listener e Falha :: devolve 10 fecha
 
-  guarda conexao := tcp_aceita(listener.valor)
-  veja conexao e Falha ::
-    tcp_listener_fecha(listener.valor)
-    devolve 11
-  fecha
-
-  guarda entrada := tcp_le(conexao.valor)
-  veja entrada e Falha ::
+  solta atendidos := 0
+  gira atendidos < 3 ::
+    guarda conexao := tcp_aceita(listener.valor)
+    veja conexao e Falha ::
+      tcp_listener_fecha(listener.valor)
+      devolve 11
+    fecha
+    guarda codigo := responde_saude(conexao.valor)
     tcp_fecha(conexao.valor)
-    tcp_listener_fecha(listener.valor)
-    devolve 12
+    veja codigo != 0 ::
+      tcp_listener_fecha(listener.valor)
+      devolve codigo
+    fecha
+    vira atendidos := atendidos + 1
   fecha
-
-  guarda requisicao := bytes_texto(entrada.valor)
-  veja texto_contem(requisicao, "GET /health ") == nao ::
-    tcp_fecha(conexao.valor)
-    tcp_listener_fecha(listener.valor)
-    devolve 13
-  fecha
-
-  guarda resposta := "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 4\r\nconnection: close\r\n\r\ntrue"
-  guarda escrita := tcp_escreve(conexao.valor, texto_bytes(resposta))
-  veja escrita e Falha ::
-    tcp_fecha(conexao.valor)
-    tcp_listener_fecha(listener.valor)
-    devolve 14
-  fecha
-
-  tcp_fecha(conexao.valor)
   tcp_listener_fecha(listener.valor)
   devolve 42
+fecha
+
+campo responde_saude(conexao: ConexaoTcp) -> Num toca rede ::
+  solta requisicao := ""
+  gira texto_contem(requisicao, "\r\n\r\n") == nao ::
+    guarda entrada := tcp_le(conexao)
+    veja entrada e Falha :: devolve 12 fecha
+    guarda trecho := bytes_texto(entrada.valor)
+    veja tamanho(trecho) == 0 :: devolve 13 fecha
+    vira requisicao := requisicao + trecho
+    veja tamanho(requisicao) > 1024 ::
+      devolve envia_saude(conexao, "413 Content Too Large", "false")
+    fecha
+  fecha
+
+  veja texto_comeca(requisicao, "GET /health HTTP/1.1\r\n") ::
+    devolve envia_saude(conexao, "200 OK", "true")
+  fecha
+  devolve envia_saude(conexao, "404 Not Found", "false")
+fecha
+
+campo envia_saude(conexao: ConexaoTcp, status: Texto, corpo: Texto) -> Num toca rede ::
+  solta comprimento := "5"
+  veja corpo == "true" :: vira comprimento := "4" fecha
+  guarda resposta := "HTTP/1.1 " + status + "\r\ncontent-type: application/json\r\ncontent-length: " +
+    comprimento + "\r\nconnection: close\r\n\r\n" + corpo
+  guarda escrita := tcp_escreve(conexao, texto_bytes(resposta))
+  veja escrita e Falha :: devolve 14 fecha
+  devolve 0
 fecha

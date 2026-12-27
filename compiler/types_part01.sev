@@ -11,13 +11,13 @@ campo confere_campo(campo: Campo, programa: Programa, simbolos: TabelaSimbolos, 
   para cada parametro em campo.parametros ::
     registra_local(locais, VinculoTipo {
       nome: parametro.nome,
-      tipo: resolve_tipo(parametro.tipo, campo.genericos, tabela),
+      tipo: resolve_tipo_programa(parametro.tipo, campo.genericos, tabela, programa),
       mutavel: nao,
       span: parametro.span
     }, tabela)
   fecha
 
-  guarda retorno := resolve_tipo(campo.retorno, campo.genericos, tabela)
+  guarda retorno := resolve_tipo_programa(campo.retorno, campo.genericos, tabela, programa)
   guarda sempre_retorna := confere_bloco(campo.corpo, locais, retorno, programa, simbolos, tabela)
 
   veja retorno != TipoNada e nao sempre_retorna ::
@@ -64,7 +64,7 @@ campo confere_comando(
     guarda recebido := infere_expressao(comando.valor.valor, locais, programa, simbolos, tabela)
     solta declarado := recebido
     veja comando.valor.tipo.nome != "" ::
-      vira declarado := resolve_tipo(comando.valor.tipo, lista<Texto>(), tabela)
+      vira declarado := resolve_tipo_programa(comando.valor.tipo, lista<Texto>(), tabela, programa)
       exige_compativel(tabela, declarado, recebido, comando.valor.span, "inicializacao")
     fecha
     registra_local(locais, VinculoTipo {
@@ -133,6 +133,12 @@ campo confere_comando(
 
   veja comando e CmdCaixa ::
     infere_expressao(comando.valor.tamanho, locais, programa, simbolos, tabela)
+    registra_local(locais, VinculoTipo {
+      nome: comando.valor.nome,
+      tipo: TipoPonteiro(TipoBase("Byte")),
+      mutavel: sim,
+      span: comando.valor.span
+    }, tabela)
     devolve nao
   fecha
 
@@ -144,6 +150,12 @@ campo confere_comando(
 
   veja comando e CmdPega ::
     infere_expressao(comando.valor.indice, locais, programa, simbolos, tabela)
+    registra_local(locais, VinculoTipo {
+      nome: comando.valor.destino,
+      tipo: TipoBase("Byte"),
+      mutavel: nao,
+      span: comando.valor.span
+    }, tabela)
     devolve nao
   fecha
 
@@ -162,7 +174,45 @@ campo registra_local(locais: Mapa<Texto, VinculoTipo>, vinculo: VinculoTipo, tab
   fecha
 fecha
 
-campo resolve_tipo(sintaxe: TipoSintaxe, genericos: Lista<Texto>, tabela: TabelaTipos) -> Tipo ::
+campo tipo_busca_programa(tabela: TabelaTipos, programa: Programa, nome: Texto, local: Span) -> Talvez<Tipo> ::
+  guarda unico := mapa_pega(tabela.tipos, nome)
+  veja unico e Algo ::
+    veja unico.valor != TipoDesconhecido :: devolve unico fecha
+  outro ::
+    // Os caminhos de tipos sao lidos como Texto pelo parser, inclusive aliases.
+    para cada uso em programa.usos ::
+      veja uso.apelido != "" e texto_comeca(nome, uso.apelido + ".") ::
+        guarda sufixo := sys_texto_fatia(nome, sys_texto_tamanho(uso.apelido), sys_texto_tamanho(nome))
+        devolve mapa_pega(tabela.declarados, uso.caminho + sufixo)
+      fecha
+      veja texto_comeca(nome, uso.caminho + ".") ::
+        devolve mapa_pega(tabela.declarados, nome)
+      fecha
+    fecha
+    veja texto_comeca(nome, programa.modulo + ".") ::
+      devolve mapa_pega(tabela.declarados, nome)
+    fecha
+    devolve Vazio
+  fecha
+
+  guarda proprio := mapa_pega(tabela.declarados, chave_tipo_declarado(programa.modulo, nome))
+  veja proprio e Algo :: devolve proprio fecha
+  solta escolhido := ""
+  para cada uso em programa.usos ::
+    guarda chave := chave_tipo_declarado(uso.caminho, nome)
+    veja uso.apelido == "" e mapa_tem(tabela.declarados, chave) ::
+      veja escolhido != "" e escolhido != chave ::
+        reporta_tipo(tabela, "SV-TIPO-AMBIGUO", "tipo '" + nome + "' exige modulo ou apelido explicito", local)
+        devolve Algo(TipoDesconhecido)
+      fecha
+      vira escolhido := chave
+    fecha
+  fecha
+  veja escolhido == "" :: devolve Vazio fecha
+  devolve mapa_pega(tabela.declarados, escolhido)
+fecha
+
+campo resolve_tipo_programa(sintaxe: TipoSintaxe, genericos: Lista<Texto>, tabela: TabelaTipos, programa: Programa) -> Tipo ::
   para cada generico em genericos ::
     veja sintaxe.nome == generico ::
       devolve TipoGenerico(generico)
@@ -171,7 +221,7 @@ campo resolve_tipo(sintaxe: TipoSintaxe, genericos: Lista<Texto>, tabela: Tabela
 
   solta argumentos := lista<Tipo>()
   para cada argumento em sintaxe.argumentos ::
-    lista_coloca(argumentos, resolve_tipo(argumento, genericos, tabela))
+    lista_coloca(argumentos, resolve_tipo_programa(argumento, genericos, tabela, programa))
   fecha
 
   veja sintaxe.nome == "Lista" e lista_tamanho(argumentos) == 1 ::
@@ -194,13 +244,16 @@ campo resolve_tipo(sintaxe: TipoSintaxe, genericos: Lista<Texto>, tabela: Tabela
 
     devolve TipoCampo(parametros, lista_pega(argumentos, lista_tamanho(argumentos) - 1))
   fecha
+  guarda encontrado := tipo_busca_programa(tabela, programa, sintaxe.nome, sintaxe.span)
+  veja encontrado e Algo ::
+    veja lista_tamanho(argumentos) > 0 ::
+      veja encontrado.valor e TipoMolde :: devolve TipoAplicado(encontrado.valor.nome, argumentos) fecha
+      veja encontrado.valor e TipoSelo :: devolve TipoAplicado(encontrado.valor.nome, argumentos) fecha
+    fecha
+    devolve encontrado.valor
+  fecha
   veja lista_tamanho(argumentos) > 0 ::
     devolve TipoAplicado(sintaxe.nome, argumentos)
-  fecha
-
-  guarda encontrado := mapa_pega(tabela.tipos, sintaxe.nome)
-  veja encontrado e Algo ::
-    devolve encontrado.valor
   fecha
 
   reporta_tipo(tabela, "SV-TIPO-INEXISTENTE", "tipo '" + sintaxe.nome + "' nao foi encontrado", sintaxe.span)

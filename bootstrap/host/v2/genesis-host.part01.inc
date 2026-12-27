@@ -30,7 +30,7 @@ static int value_eq(Value a,Value b){
 static uint32_t be32(const uint8_t*p){return ((uint32_t)p[0]<<24)|((uint32_t)p[1]<<16)|((uint32_t)p[2]<<8)|p[3];}
 static uint64_t be64(const uint8_t*p){uint64_t x=0;for(int i=0;i<8;i++)x=(x<<8)|p[i];return x;}
 static uint8_t *read_file(const char*path,size_t*len){FILE*f=fopen(path,"rb");if(!f)return NULL;if(fseek(f,0,SEEK_END)){fclose(f);return NULL;}long n=ftell(f);if(n<0){fclose(f);return NULL;}rewind(f);uint8_t*b=(uint8_t*)xmalloc((size_t)n+1);size_t got=fread(b,1,(size_t)n,f);fclose(f);if(got!=(size_t)n){free(b);return NULL;}b[n]=0;*len=(size_t)n;return b;}
-static int write_file(const char*path,const uint8_t*data,size_t len){FILE*f=fopen(path,"wb");if(!f)return 0;size_t n=fwrite(data,1,len,f);int ok=n==len&&!fclose(f);return ok;}
+static int write_file(const char*path,const uint8_t*data,size_t len){FILE*f=fopen(path,"wb");if(!f)return 0;size_t n=fwrite(data,1,len,f);int closed=fclose(f);return n==len&&closed==0;}
 static int path_exists_c(const char*path){
 #ifdef _WIN32
  DWORD a=GetFileAttributesA(path);return a!=INVALID_FILE_ATTRIBUTES;
@@ -102,8 +102,14 @@ static void sha256_update(Sha256Ctx*ctx,const uint8_t*data,size_t len){for(size_
 static void sha256_final(Sha256Ctx*ctx,uint8_t hash[32]){uint32_t i=ctx->datalen;i<56? (ctx->data[i++]=0x80) : (ctx->data[i++]=0x80);if(i>56){while(i<64)ctx->data[i++]=0;sha256_transform(ctx,ctx->data);i=0;}while(i<56)ctx->data[i++]=0;ctx->bitlen+=ctx->datalen*8;for(int s=0;s<8;s++)ctx->data[63-s]=(uint8_t)(ctx->bitlen>>(s*8));sha256_transform(ctx,ctx->data);for(i=0;i<4;i++)for(int j=0;j<8;j++)hash[i+j*4]=(uint8_t)(ctx->state[j]>>(24-i*8));}
 static Bytes* sha256_bytes_value(Bytes*input){uint8_t out[32];Sha256Ctx ctx;sha256_init(&ctx);sha256_update(&ctx,input->data,input->len);sha256_final(&ctx,out);Bytes*b=bytes_new();bytes_reserve(b,32);memcpy(b->data,out,32);b->len=32;return b;}
 typedef struct Cursor{uint8_t*p;size_t n,pos;}Cursor;
-static void need(Cursor*c,size_t n){if(c->pos+n>c->n)die("truncated SVBC0 image");}
+static void need(Cursor*c,size_t n){if(n>c->n-c->pos)die("truncated bytecode image");}
 static uint32_t cu32(Cursor*c){need(c,4);uint32_t x=be32(c->p+c->pos);c->pos+=4;return x;}
+// Reject impossible counts before allocating a section from the image.
+static uint32_t section_count(Cursor *c, size_t width) {
+  uint32_t count = cu32(c);
+  if (count > (c->n - c->pos) / width) die("invalid section length");
+  return count;
+}
 static uint64_t cu64(Cursor*c){need(c,8);uint64_t x=be64(c->p+c->pos);c->pos+=8;return x;}
 static uint8_t cbyte(Cursor*c){need(c,1);return c->p[c->pos++];}
 static String ctext(Cursor*c){uint32_t n=cu32(c);need(c,n);String s=str_n((char*)c->p+c->pos,n);c->pos+=n;return s;}
@@ -122,28 +128,28 @@ static uint8_t stable_opcode(uint8_t op){
 static Image load_svbc0(Cursor*c){
  Image im={0};
  if(cu32(c)!=1)die("unsupported SVBC0 version");
- im.name_count=cu32(c);im.names=(String*)xcalloc(im.name_count,sizeof(String));for(uint32_t i=0;i<im.name_count;i++)im.names[i]=ctext(c);
- im.text_count=cu32(c);im.texts=(String*)xcalloc(im.text_count,sizeof(String));for(uint32_t i=0;i<im.text_count;i++)im.texts[i]=ctext(c);
- im.num_count=cu32(c);im.nums=(uint32_t*)xcalloc(im.num_count,sizeof(uint32_t));for(uint32_t i=0;i<im.num_count;i++)im.nums[i]=cu32(c);
- im.field_count=cu32(c);im.fields=(Field*)xcalloc(im.field_count,sizeof(Field));
+ im.name_count=section_count(c,4);im.names=(String*)xcalloc(im.name_count,sizeof(String));for(uint32_t i=0;i<im.name_count;i++)im.names[i]=ctext(c);
+ im.text_count=section_count(c,4);im.texts=(String*)xcalloc(im.text_count,sizeof(String));for(uint32_t i=0;i<im.text_count;i++)im.texts[i]=ctext(c);
+ im.num_count=section_count(c,4);im.nums=(uint32_t*)xcalloc(im.num_count,sizeof(uint32_t));for(uint32_t i=0;i<im.num_count;i++)im.nums[i]=cu32(c);
+ im.field_count=section_count(c,16);im.fields=(Field*)xcalloc(im.field_count,sizeof(Field));
  for(uint32_t i=0;i<im.field_count;i++){uint32_t ni=cu32(c);if(ni>=im.name_count)die("field name out of bounds");im.fields[i].name=im.names[ni];im.fields[i].entry=cu32(c);im.fields[i].locals=cu32(c);im.fields[i].params=cu32(c);}
- im.code_count=cu32(c);im.code=(Instr*)xcalloc(im.code_count,sizeof(Instr));for(uint32_t i=0;i<im.code_count;i++){im.code[i].op=cbyte(c);im.code[i].a=cu32(c);im.code[i].b=cu32(c);}
+ im.code_count=section_count(c,9);im.code=(Instr*)xcalloc(im.code_count,sizeof(Instr));for(uint32_t i=0;i<im.code_count;i++){im.code[i].op=cbyte(c);im.code[i].a=cu32(c);im.code[i].b=cu32(c);}
  return im;
 }
 static Image load_svbc1(Cursor*c){
  Image im={0};im.stable=1;
  if(cu32(c)!=1)die("unsupported SVBC version");
- im.name_count=cu32(c);im.names=(String*)xcalloc(im.name_count,sizeof(String));for(uint32_t i=0;i<im.name_count;i++)im.names[i]=ctext(c);
- im.const_count=cu32(c);im.consts=(Value*)xcalloc(im.const_count,sizeof(Value));
+ im.name_count=section_count(c,4);im.names=(String*)xcalloc(im.name_count,sizeof(String));for(uint32_t i=0;i<im.name_count;i++)im.names[i]=ctext(c);
+ im.const_count=section_count(c,1);im.consts=(Value*)xcalloc(im.const_count,sizeof(Value));
  for(uint32_t i=0;i<im.const_count;i++){
   uint8_t tag=cbyte(c);
   if(tag==0)im.consts[i]=v_null();
-  else if(tag==2)im.consts[i]=v_bool(cbyte(c));
+  else if(tag==2){uint8_t bit=cbyte(c);if(bit>1)die("invalid boolean constant");im.consts[i]=v_bool(bit);}
   else if(tag==3)im.consts[i]=v_int((int64_t)cu64(c));
   else if(tag==4)im.consts[i]=v_str(ctext(c));
   else die("unsupported SVBC constant tag");
  }
- im.field_count=cu32(c);im.fields=(Field*)xcalloc(im.field_count,sizeof(Field));
+ im.field_count=section_count(c,24);im.fields=(Field*)xcalloc(im.field_count,sizeof(Field));
  for(uint32_t i=0;i<im.field_count;i++){
   uint32_t ni=cu32(c);if(ni>=im.name_count)die("field name out of bounds");im.fields[i].name=im.names[ni];
   uint64_t entry=cu64(c);if(entry>UINT32_MAX)die("field entry too large");im.fields[i].entry=(uint32_t)entry;

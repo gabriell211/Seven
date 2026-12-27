@@ -1,92 +1,56 @@
-# Seven Bytecode `SVBC`
+# Seven Bytecode — SVBC v1
 
-## Papel
+A CLI da série 1.x grava o formato `SVBC` ao compilar uma aplicação. A imagem
+`SVB0` pertence ao [bootstrap](bootstrap.md) e possui outro conjunto de instruções.
 
-`SVBC` e o formato intermediario executavel da Seven. Ele permite:
+## Estrutura binária
 
-- bootstrap mais simples;
-- testes deterministas;
-- otimizacao independente de plataforma;
-- validacao antes de gerar binarios nativos.
+Os inteiros de vários bytes usam a ordem big-endian. Um texto é um tamanho
+`u32` em bytes seguido da sequência UTF-8. A imagem começa pelos quatro bytes
+ASCII `SVBC` e pela versão `u32` de valor 1.
 
-## Cabecalho
+As seções seguintes são obrigatórias e aparecem nesta ordem. Cada seção
+começa por uma contagem `u32`. Os índices são baseados em zero.
 
-```text
-magic:   4 bytes  "SVBC"
-versao:  4 bytes  u32 big-endian
-```
+| Seção | Estrutura de uma entrada |
+| --- | --- |
+| Nomes | Texto |
+| Constantes | Tag de um byte e carga conforme a tabela abaixo |
+| Campos | Índice do nome `u32`, endereço da primeira instrução `u64`, quantidade de locais `u32`, parâmetros `u32`, quantidade de efeitos `u32` e um índice de nome `u32` por efeito |
+| Código | Opcode de um byte, três operandos `u32` e posição de instrução `u64`, totalizando 21 bytes |
 
-## Secoes v1
+| Tag de constante | Carga |
+| --- | --- |
+| 0 | `nulo`, sem carga |
+| 2 | `Bit`, um byte com valor 0 ou 1 |
+| 3 | `Num`, padrão de 64 bits |
+| 4 | `Texto`, com tamanho em bytes |
 
-As secoes v1 aparecem em ordem fixa, cada uma com contador `u32`
-big-endian:
+## Instruções
 
-- `nomes`: `count`, seguido de textos UTF-8 como `len u32 + bytes`.
-- `const`: `count`, seguido de `tag byte + payload`.
-- `campos`: `count`, seguido de nome, entrada, locais, parametros e efeitos.
-- `codigo`: `count`, seguido de opcode e operandos.
+A ordem dos nomes em cada linha corresponde aos valores do intervalo.
 
-O bridge de transicao ja emite esse layout para smoke tests simples. A cadeia
-self-hosted so fecha quando o compilador Seven emitir esse mesmo layout com
-semantica completa.
+| Valor | Operação |
+| --- | --- |
+| 0–3 | PARE, CONST, CARREGA, GUARDA |
+| 4–7 | SOMA, SUB, MUL, DIV |
+| 8–13 | IGUAL, DIFERENTE, MENOR, MENOR_IGUAL, MAIOR, MAIOR_IGUAL |
+| 14–17 | SALTA, SALTA_SE_NAO, CHAMA, VOLTA |
+| 18–22 | CAIXA, MARCA_BYTE, PEGA_BYTE, EFEITO, SYSCALL |
 
-## Instrucoes iniciais
+`CHAMA` usa o índice do campo no primeiro operando e a quantidade de
+argumentos no segundo. `SYSCALL` usa um índice de nome e a quantidade de
+argumentos. Os destinos de salto representam índices de instruções.
 
-```text
-PARE
-CONST indice
-CARREGA local
-GUARDA local
-SOMA
-SUB
-MUL
-DIV
-SALTA destino
-SALTA_SE_NAO destino
-CHAMA campo
-VOLTA
-CAIXA tamanho
-MARCA_BYTE
-PEGA_BYTE
-EFEITO id
-SYSCALL id
-```
+## Compatibilidade e verificação
 
-O bridge de transicao usa:
+Alterações incompatíveis no formato exigem uma nova versão identificável
+pelo leitor e o tratamento descrito na [política de compatibilidade](stability.md).
+Os recursos disponíveis durante a execução dependem do alvo.
 
-```text
-CARREGA 0
-CHAMA executa_cli 1
-VOLTA
-```
-
-para representar `inicio(argumentos) -> executa_cli(argumentos)`.
-`executa_cli` usa branches `SALTA_SE_NAO` para escolher `--help`, `--version`,
-`verify foundation`, `verify bootstrap` e `verify production`, chamando intrinsecos pequenos como
-`seven_args_verify_foundation`, `seven_verify_foundation`,
-`seven_args_verify_bootstrap`, `seven_verify_bootstrap`,
-`seven_args_verify_production` e `seven_verify_production`. O antigo syscall
-agregado `seven_cli` nao e mais emitido por `build/seven.svbc`.
-
-O subset produtivo validado pelo gate cobre:
-
-- `CONST`, `CARREGA`, `GUARDA`;
-- aritmetica `SOMA`, `SUB`, `MUL`, `DIV`;
-- comparacoes `IGUAL`, `DIFERENTE`, `MENOR`, `MENOR_IGUAL`, `MAIOR`,
-  `MAIOR_IGUAL`;
-- `CHAMA`, `VOLTA`, `SALTA`, `SALTA_SE_NAO` e `SYSCALL`.
-
-Com isso, programas simples com variaveis locais, `veja/outro`, `gira`,
-aritmetica, comparacao, chamada de campo e saida de terminal ja rodam como
-`SVBC-v1` binario.
-
-## Verificador
-
-Antes de executar ou baixar para binario, `SVBC` deve passar por verificador:
-
-- pilha balanceada;
-- tipos consistentes;
-- saltos validos;
-- acesso local valido;
-- efeitos declarados;
-- memoria dentro das regras.
+Compare o [emissor](../compiler/bytecode.sev), o
+[decodificador](../runtime/svbc/decoder.sev) e o
+[leitor do host](../bootstrap/host/v2/genesis-host.part02.inc) ao alterar
+o formato. Os testes de [entradas inválidas](../conformance/runtime/invalid)
+e da [CLI portátil](../tests/compiler/portable_cli.sh) exercitam imagens
+truncadas, cabeçalhos incorretos e tamanhos fora de limite.

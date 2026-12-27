@@ -1,11 +1,61 @@
-  uint32_t effects=cu32(c);for(uint32_t e=0;e<effects;e++){uint32_t ei=cu32(c);if(ei>=im.name_count)die("effect name out of bounds");}
+  uint32_t effects=section_count(c,4);for(uint32_t e=0;e<effects;e++){uint32_t ei=cu32(c);if(ei>=im.name_count)die("effect name out of bounds");}
  }
- im.code_count=cu32(c);im.code=(Instr*)xcalloc(im.code_count,sizeof(Instr));
+ im.code_count=section_count(c,21);im.code=(Instr*)xcalloc(im.code_count,sizeof(Instr));
  for(uint32_t i=0;i<im.code_count;i++){
   uint8_t raw=cbyte(c);im.code[i].op=stable_opcode(raw);im.code[i].a=cu32(c);im.code[i].b=cu32(c);(void)cu32(c);(void)cu64(c);
  }
  return im;
 }
+// Validate fixed operand reads once per instruction, before the VM runs.
+static void check_syscall_arity(String name, uint32_t argc) {
+  if (str_eq_c(name, "sys_obj_novo") && (argc & 1)) die("unpaired object member");
+  if (str_eq_c(name, "sys_chamada_dinamica") && !argc) die("missing call target");
+  if (argc < 1) {
+    static const char *const required[] = {
+      "sys_env", "sys_svbc_ambiente_virtual", "tamanho", "lista_tamanho", "sys_lista_pop",
+      "sys_mapa_copia", "sys_iterador_novo", "sys_iterador_tem", "sys_iterador_atual",
+      "sys_iterador_avanca", "sys_texto_tamanho", "sys_bytes_texto", "sys_bytes_hex",
+      "sys_arquivo_existe", "arquivo_ler", "sys_arquivo_ler_texto", "sys_arquivo_ler_bytes",
+      "sys_svbc_arquivo_virtual", "sys_mime_por_caminho", "sys_diretorio_cria",
+      "sys_diretorio_remove_arvore", "sys_arquivo_remove", "sys_sha256", "sys_tcp_aceita",
+      "sys_tcp_le", "sys_tcp_fecha", "sys_bit_nao"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 2) {
+    static const char *const required[] = {
+      "sys_num_mod", "sys_lista_coloca", "lista_coloca", "sys_lista_pega", "lista_pega",
+      "sys_lista_remove", "sys_obj_pega", "sys_indice_pega", "sys_texto_caractere",
+      "sys_texto_contem", "sys_bytes_coloca_byte", "sys_bytes_coloca_u32_be",
+      "sys_bytes_coloca_u64_be", "sys_bytes_coloca_texto", "sys_bytes_pega",
+      "sys_bytes_u32_be", "sys_svbc_arquivo_virtual_grava", "sys_caminho_seguro",
+      "sys_arquivo_grava_texto", "arquivo_grava", "sys_arquivo_grava_bytes",
+      "sys_diretorio_copia", "sys_arquivo_copia", "sys_arquivo_permissao",
+      "sys_arquivo_link_simbolico", "sys_tcp_escuta", "sys_tcp_escreve", "sys_bit_e",
+      "sys_bit_ou", "sys_falha"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 3) {
+    static const char *const required[] = {
+      "sys_lista_define", "lista_define", "sys_lista_insere", "sys_obj_define",
+      "sys_indice_define", "sys_texto_fatia", "sys_bytes_define", "sys_bytes_texto_intervalo",
+      "sys_vm_binaria"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+  if (argc < 5) {
+    static const char *const required[] = {
+      "sys_windows_atalho_cria"
+    };
+    for (size_t i = 0; i < sizeof(required) / sizeof(required[0]); ++i)
+      if (str_eq_c(name, required[i])) die("missing syscall argument");
+  }
+}
+
 static Image load_image(const char*path){
  size_t n=0;uint8_t*b=read_file(path,&n);if(!b)die("cannot read bytecode image");Cursor c={b,n,0};need(&c,4);
  Image im={0};
@@ -13,7 +63,28 @@ static Image load_image(const char*path){
  else if(!memcmp(b,"SVBC",4)){c.pos=4;im=load_svbc1(&c);}
  else die("invalid bytecode magic");
  if(c.pos!=c.n)die("trailing bytes in bytecode image");
- for(uint32_t i=0;i<im.field_count;i++)if(im.fields[i].entry>=im.code_count)die("field entry out of bounds");
+ for (uint32_t i = 0; i < im.field_count; i++) {
+   Field *f = &im.fields[i];
+   if (f->entry >= im.code_count) die("field entry out of bounds");
+   if (f->locals > 1048576 || f->params > f->locals) die("invalid field layout");
+ }
+ for (uint32_t i = 0; i < im.code_count; i++) {
+   Instr x = im.code[i];
+   if (x.op > 24) die("unknown opcode");
+   // The audited SVB0 seed can leave a dead jump after a return in
+   // the last field. Taken jumps remain bounds-checked by the VM.
+   int legacy_end = !im.stable && x.op == 11 && x.a == im.code_count &&
+                    i > 0 && im.code[i - 1].op == 14;
+   if ((x.op == 11 || x.op == 12) && x.a >= im.code_count && !legacy_end)
+     die("invalid jump target");
+   if (x.op == 13 && (x.a >= im.field_count || x.b != im.fields[x.a].params))
+     die("invalid call signature");
+   if (x.op == 19) {
+     if (x.a >= im.name_count) die("invalid syscall name");
+     check_syscall_arity(im.names[x.a], x.b);
+   }
+   if (x.op == 20 && x.a >= im.const_count) die("invalid constant");
+ }
  free(b);
  return im;
 }
@@ -27,7 +98,51 @@ static int field_index_entry(Image*im){int exact=field_index(im,"inicio");if(exa
 static void frame_push(VM*vm,Frame fr){if(vm->fp==vm->frame_cap){vm->frame_cap=vm->frame_cap?vm->frame_cap*2:256;vm->frames=(Frame*)xrealloc(vm->frames,vm->frame_cap*sizeof(Frame));}vm->frames[vm->fp++]=fr;}
 static String value_key(Value v){return text(v);}
 
-static Value binary(VM*vm,Value l,String op,Value r){if(str_eq_c(op,"=="))return v_bool(value_eq(l,r));if(str_eq_c(op,"!="))return v_bool(!value_eq(l,r));if(str_eq_c(op,"+")){if(l.tag==V_STRING||r.tag==V_STRING)return v_str(str_cat(text(l),text(r)));return v_int(number(l)+number(r));}if(str_eq_c(op,"-"))return v_int(number(l)-number(r));if(str_eq_c(op,"*"))return v_int(number(l)*number(r));if(str_eq_c(op,"/")){int64_t d=number(r);if(!d){vm_fail(vm,"division by zero");return v_null();}return v_int(number(l)/d);}if(str_eq_c(op,"%")){int64_t d=number(r);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(number(l)%d);}if(str_eq_c(op,"<")||str_eq_c(op,"<=")||str_eq_c(op,">")||str_eq_c(op,">=")){int cmp;if(l.tag==V_STRING&&r.tag==V_STRING){size_t n=l.as.s.len<r.as.s.len?l.as.s.len:r.as.s.len;cmp=memcmp(l.as.s.data,r.as.s.data,n);if(!cmp)cmp=l.as.s.len<r.as.s.len?-1:l.as.s.len>r.as.s.len?1:0;}else{int64_t a=number(l),b=number(r);cmp=a<b?-1:a>b?1:0;}if(str_eq_c(op,"<"))return v_bool(cmp<0);if(str_eq_c(op,"<="))return v_bool(cmp<=0);if(str_eq_c(op,">"))return v_bool(cmp>0);return v_bool(cmp>=0);}if(str_eq_c(op,"e"))return v_bool(truth(l)&&truth(r));if(str_eq_c(op,"ou"))return v_bool(truth(l)||truth(r));vm_fail(vm,"unknown binary operator");return v_null();}
+static Value binary(VM*vm,Value l,String op,Value r){if(str_eq_c(op,"=="))return v_bool(value_eq(l,r));if(str_eq_c(op,"!="))return v_bool(!value_eq(l,r));if(str_eq_c(op,"+")){if(l.tag==V_STRING||r.tag==V_STRING)return v_str(str_cat(text(l),text(r)));return v_int((int64_t)((uint64_t)number(l)+(uint64_t)number(r)));}if(str_eq_c(op,"-"))return v_int((int64_t)((uint64_t)number(l)-(uint64_t)number(r)));if(str_eq_c(op,"*"))return v_int((int64_t)((uint64_t)number(l)*(uint64_t)number(r)));if(str_eq_c(op,"/")){int64_t d=number(r);if(!d){vm_fail(vm,"division by zero");return v_null();}if(d==-1&&number(l)==INT64_MIN){vm_fail(vm,"division overflow");return v_null();}return v_int(number(l)/d);}if(str_eq_c(op,"%")){int64_t d=number(r);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(d==-1?0:number(l)%d);}if(str_eq_c(op,"<")||str_eq_c(op,"<=")||str_eq_c(op,">")||str_eq_c(op,">=")){int cmp;if(l.tag==V_STRING&&r.tag==V_STRING){size_t n=l.as.s.len<r.as.s.len?l.as.s.len:r.as.s.len;cmp=memcmp(l.as.s.data,r.as.s.data,n);if(!cmp)cmp=l.as.s.len<r.as.s.len?-1:l.as.s.len>r.as.s.len?1:0;}else{int64_t a=number(l),b=number(r);cmp=a<b?-1:a>b?1:0;}if(str_eq_c(op,"<"))return v_bool(cmp<0);if(str_eq_c(op,"<="))return v_bool(cmp<=0);if(str_eq_c(op,">"))return v_bool(cmp>0);return v_bool(cmp>=0);}if(str_eq_c(op,"e"))return v_bool(truth(l)&&truth(r));if(str_eq_c(op,"ou"))return v_bool(truth(l)||truth(r));vm_fail(vm,"unknown binary operator");return v_null();}
+
+// The local web server serves regular files only. Reject links in any
+// untrusted path component, including Windows junctions and reparse points.
+static int static_component_ok(const char *path, int directory) {
+#ifdef _WIN32
+  DWORD a = GetFileAttributesA(path);
+  if (a == INVALID_FILE_ATTRIBUTES || (a & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DEVICE))) return 0;
+  return !!(a & FILE_ATTRIBUTE_DIRECTORY) == directory;
+#else
+  struct stat st;
+  if (lstat(path, &st) != 0) return 0;
+  return directory ? S_ISDIR(st.st_mode) : S_ISREG(st.st_mode);
+#endif
+}
+
+static Value static_file_path(String root, String request) {
+  if (!root.len || memchr(root.data, 0, root.len) || (request.len && memchr(request.data, 0, request.len)))
+    return v_str_c("");
+  char *path = cstr(root);
+  char *raw = cstr(request);
+  char *part = raw;
+  Value result = v_str_c("");
+  while (*part == '/') ++part;
+  for (;;) {
+    char *slash = strchr(part, '/');
+    if (slash) *slash = 0;
+    const char *component = *part ? part : "index.html";
+    size_t len = strlen(component);
+    if ((!*part && slash) || component[len - 1] == '.' || component[len - 1] == ' ' ||
+        strpbrk(component, ":\\") || strpbrk(component, "\r\n")) break;
+    char *next = path_join_c(path, component);
+    free(path);
+    path = next;
+    if (!static_component_ok(path, slash != NULL)) break;
+    if (!slash) {
+      result = v_str_c(path);
+      break;
+    }
+    part = slash + 1;
+  }
+  free(raw);
+  free(path);
+  return result;
+}
 
 static Value syscall(VM*vm,String name,Value*args,uint32_t argc){
 #define IS(x) str_eq_c(name,x)
@@ -43,7 +158,7 @@ static Value syscall(VM*vm,String name,Value*args,uint32_t argc){
   return v_str_c("linux");
 #endif
  }
- if(IS("sys_executavel_diretorio"))return v_str_c(".");
+ if(IS("sys_executavel_diretorio"))return v_str_c(seven_executable_dir);
  if(IS("sys_args")||IS("sys_svbc_argumentos_virtual")){List*l=list_new();for(int i=0;i<vm->arg_count;i++)list_push(l,v_str_c(vm->args[i]));return v_list(l);}
  if(IS("sys_tempo_agora"))return v_int((int64_t)time(NULL)*1000);
  if(IS("sys_svbc_relogio_virtual_ms"))return v_int((int64_t)time(NULL)*1000);
@@ -64,7 +179,7 @@ strftime(buf,sizeof(buf),"%Y-%m-%dT%H:%M:%SZ",&tmv);return v_str_c(buf);}
  if(IS("sys_svbc_relogio_virtual_avanca"))return v_null();
  if(IS("texto")||IS("texto_u64")||IS("sys_texto_num")||IS("sys_texto_u64"))return v_str(text(argc?args[0]:v_null()));
  if(IS("numero")||IS("sys_numero")||IS("sys_num_cast")||IS("U32")||IS("U64")||IS("Num")||IS("Byte")||IS("Real64"))return v_int(number(argc?args[0]:v_int(0)));
- if(IS("sys_num_mod")){int64_t d=number(args[1]);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(number(args[0])%d);}
+ if(IS("sys_num_mod")){int64_t d=number(args[1]);if(!d){vm_fail(vm,"modulo by zero");return v_null();}return v_int(d==-1?0:number(args[0])%d);}
  if(IS("tamanho")){Value x=args[0];if(x.tag==V_STRING)return v_int((int64_t)x.as.s.len);if(x.tag==V_LIST)return v_int((int64_t)x.as.list->len);if(x.tag==V_BYTES)return v_int((int64_t)x.as.bytes->len);if(x.tag==V_OBJECT)return v_int((int64_t)x.as.obj->len);return v_int(0);}
  if(IS("sys_lista_nova"))return v_list(list_new());
  if(IS("lista_tamanho")){if(args[0].tag!=V_LIST){vm_fail(vm,"lista_tamanho expects list");return v_null();}return v_int((int64_t)args[0].as.list->len);}

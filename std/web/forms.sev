@@ -1,6 +1,8 @@
 modulo std.web.forms
 
 usa std.base.resultado
+usa std.base.lista
+usa std.mem.bytes
 usa std.web.http
 
 molde CampoFormulario ::
@@ -22,6 +24,75 @@ fecha
 campo formulario_ler(req: Requisicao) -> Resultado<Formulario, Falha> ::
   guarda texto_corpo := bytes_texto(req.corpo)
   devolve form_urlencoded_parse(texto_corpo)
+fecha
+
+campo formulario_hex(digito: Byte) -> Num ::
+  veja digito >= 48 e digito <= 57 :: devolve Num(digito) - 48 fecha
+  veja digito >= 65 e digito <= 70 :: devolve Num(digito) - 55 fecha
+  veja digito >= 97 e digito <= 102 :: devolve Num(digito) - 87 fecha
+  devolve -1
+fecha
+
+campo formulario_decodifica(parte: Texto) -> Resultado<Texto, Falha> ::
+  veja parte == "" :: devolve Valor("") fecha
+  guarda origem := texto_bytes(parte)
+  guarda saida := bytes_novo()
+  solta i: U64 := 0
+  gira i < origem.tamanho ::
+    guarda atual := bytes_pega(origem, i)
+    veja atual == 37 ::
+      veja i + 2 >= origem.tamanho ::
+        devolve Falha(nova_falha("SV-FORM-ESCAPE", "escape percentual incompleto"))
+      fecha
+      guarda alto := formulario_hex(bytes_pega(origem, i + 1))
+      guarda baixo := formulario_hex(bytes_pega(origem, i + 2))
+      veja alto < 0 ou baixo < 0 ::
+        devolve Falha(nova_falha("SV-FORM-ESCAPE", "escape percentual invalido"))
+      fecha
+      bytes_coloca_byte(saida, Byte(alto * 16 + baixo))
+      vira i := i + 2
+    outro ::
+      veja atual == 43 ::
+        bytes_coloca_byte(saida, 32)
+      outro ::
+        bytes_coloca_byte(saida, atual)
+      fecha
+    fecha
+    vira i := i + 1
+  fecha
+  devolve Valor(bytes_texto(saida))
+fecha
+
+// Separe os pares antes de decodificar para preservar %26 e %3D nos valores.
+campo form_urlencoded_parse(corpo: Texto) -> Resultado<Formulario, Falha> ::
+  guarda campos := lista<CampoFormulario>()
+  guarda tamanho_corpo := sys_texto_tamanho(corpo)
+  solta inicio_par: U64 := 0
+  solta i: U64 := 0
+  gira i <= tamanho_corpo ::
+    solta fim_par := i == tamanho_corpo
+    veja i < tamanho_corpo ::
+      vira fim_par := sys_texto_caractere(corpo, i) == "&"
+    fecha
+    veja fim_par ::
+      veja i > inicio_par ::
+        guarda par := sys_texto_fatia(corpo, inicio_par, i)
+        guarda separador := texto_indice(par, "=")
+        guarda nome := formulario_decodifica(sys_texto_fatia(par, 0, separador))
+        veja nome e Falha :: devolve Falha(nome.valor) fecha
+        solta conteudo := ""
+        veja separador < sys_texto_tamanho(par) ::
+          guarda valor := formulario_decodifica(sys_texto_fatia(par, separador + 1, sys_texto_tamanho(par)))
+          veja valor e Falha :: devolve Falha(valor.valor) fecha
+          vira conteudo := valor.valor
+        fecha
+        lista_coloca(campos, campo_formulario(nome.valor, conteudo))
+      fecha
+      vira inicio_par := i + 1
+    fecha
+    vira i := i + 1
+  fecha
+  devolve Valor(Formulario { campos: campos })
 fecha
 
 campo formulario_pega(form: Formulario, nome: Texto) -> Resultado<Texto, Falha> ::

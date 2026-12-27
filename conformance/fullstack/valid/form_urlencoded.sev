@@ -1,0 +1,29 @@
+modulo conformance.fullstack.valid.form_urlencoded
+
+usa std.base.lista
+usa std.base.resultado
+usa std.mem.bytes
+usa std.web.http
+usa std.web.forms
+
+campo inicio() -> Num ::
+  solta req := requisicao_vazia()
+  vira req.corpo := texto_bytes("a+b=1%262%3D3&campo%2B=%c3%a7&vazio=&flag&&a+b=4")
+  guarda form := formulario_ler(req)
+  veja form e Falha :: devolve 1 fecha
+  veja lista_tamanho(form.valor.campos) != 5 :: devolve 2 fecha
+  guarda primeiro := formulario_pega(form.valor, "a b")
+  veja primeiro e Falha :: devolve 3 fecha
+  veja primeiro.valor != "1&2=3" :: devolve 4 fecha
+  guarda outro_campo := formulario_pega(form.valor, "campo+")
+  veja outro_campo e Falha :: devolve 5 fecha
+  veja outro_campo.valor != "ç" :: devolve 6 fecha
+  guarda incompleto := form_urlencoded_parse("k=%2")
+  veja incompleto e Valor :: devolve 7 fecha
+  guarda invalido := form_urlencoded_parse("x=ok&%ZZ=v")
+  veja invalido e Valor :: devolve 8 fecha
+  guarda vazio := form_urlencoded_parse("")
+  veja vazio e Falha :: devolve 9 fecha
+  veja lista_tamanho(vazio.valor.campos) != 0 :: devolve 10 fecha
+  devolve 0
+fecha

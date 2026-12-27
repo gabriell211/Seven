@@ -3,6 +3,7 @@ modulo seven.compiler.ir
 usa seven.compiler.ast
 usa seven.compiler.types
 usa seven.compiler.effects
+usa seven.compiler.symbols
 
 molde UnidadeIr ::
   nomes: Lista<Texto>
@@ -50,7 +51,59 @@ molde ConstanteIr ::
   valor: ValorIr
 fecha
 
+// O indice e ordenado por chave. A posicao aponta para a tabela original,
+// que preserva a ordem de emissao e o primeiro valor registrado.
+molde EntradaIndiceIr ::
+  chave: Texto
+  posicao: U32
+fecha
+
+campo chave_literal_ir(valor: ValorIr) -> Texto ::
+  veja valor e ValorTexto :: devolve "T" + valor.valor fecha
+  veja valor e ValorNum :: devolve "N" + texto(valor.valor) fecha
+  veja valor e ValorBit ::
+    veja valor.valor :: devolve "B1" fecha
+    devolve "B0"
+  fecha
+  devolve "Z"
+fecha
+
+campo limite_indice_ir(itens: Lista<EntradaIndiceIr>, chave: Texto) -> U64 ::
+  solta inicio: U64 := 0
+  solta fim: U64 := lista_tamanho(itens)
+  gira inicio < fim ::
+    guarda meio: U64 := inicio + (fim - inicio) / 2
+    guarda entrada: EntradaIndiceIr := lista_pega(itens, meio)
+    veja entrada.chave < chave ::
+      vira inicio := meio + 1
+    outro ::
+      vira fim := meio
+    fecha
+  fecha
+  devolve inicio
+fecha
+
+campo indice_ir_insere(itens: Lista<EntradaIndiceIr>, chave: Texto, original: U32) -> Bit ::
+  guarda pos := limite_indice_ir(itens, chave)
+  veja pos < lista_tamanho(itens) ::
+    guarda atual: EntradaIndiceIr := lista_pega(itens, pos)
+    veja atual.chave == chave :: devolve nao fecha
+  fecha
+  lista_insere(itens, pos, EntradaIndiceIr { chave: chave, posicao: original })
+  devolve sim
+fecha
+
+campo indice_ir_busca(itens: Lista<EntradaIndiceIr>, chave: Texto, ausente: U32) -> U32 ::
+  guarda pos := limite_indice_ir(itens, chave)
+  veja pos < lista_tamanho(itens) ::
+    guarda atual: EntradaIndiceIr := lista_pega(itens, pos)
+    veja atual.chave == chave :: devolve atual.posicao fecha
+  fecha
+  devolve ausente
+fecha
+
 molde ContextoIr ::
+  literais: Lista<EntradaIndiceIr>
   programa: Programa
   programas: Lista<Programa>
   unidade: UnidadeIr
@@ -69,8 +122,19 @@ campo baixa_ir(programas: Lista<Programa>, tipos: TabelaTipos, efeitos: TabelaEf
     constantes: lista<ConstanteIr>()
   }
 
+  // Registra as constantes antes de baixar qualquer campo, inclusive de outro modulo.
   para cada programa em programas ::
-    baixa_programa(programas, programa, tipos, efeitos, unidade)
+    para cada item em programa.itens ::
+      veja item e ItemConst ::
+        registra_constante(unidade, item.valor.nome, valor_constante(item.valor.valor))
+      fecha
+    fecha
+  fecha
+
+  // Constantes nomeadas e literais anonimos sao entradas distintas.
+  guarda literais := lista<EntradaIndiceIr>()
+  para cada programa em programas ::
+    baixa_programa(programas, programa, tipos, efeitos, unidade, literais)
   fecha
 
   garante_nomes_campos_primeiro(unidade)
@@ -82,16 +146,12 @@ campo baixa_programa(
   programa: Programa,
   tipos: TabelaTipos,
   efeitos: TabelaEfeitos,
-  unidade: UnidadeIr
+  unidade: UnidadeIr,
+  literais: Lista<EntradaIndiceIr>
 ) -> Nada ::
   para cada item em programa.itens ::
-    veja item e ItemConst ::
-      guarda valor := valor_constante(item.valor.valor)
-      registra_constante(unidade, item.valor.nome, valor)
-    fecha
-
     veja item e ItemCampo ::
-      baixa_campo(item.valor, programas, programa, tipos, efeitos, unidade)
+      baixa_campo(item.valor, programas, programa, tipos, efeitos, unidade, literais)
     fecha
   fecha
 fecha
@@ -102,10 +162,11 @@ campo baixa_campo(
   programa: Programa,
   tipos: TabelaTipos,
   efeitos: TabelaEfeitos,
-  unidade: UnidadeIr
+  unidade: UnidadeIr,
+  literais: Lista<EntradaIndiceIr>
 ) -> Nada ::
   solta campo_ir := CampoIr {
-    nome: campo.nome,
+    nome: campo_resolvido(efeitos, programa, campo.nome),
     parametros: U32(lista_tamanho(campo.parametros)),
     efeitos: campo.efeitos,
     locais: lista<Tipo>(),
@@ -116,9 +177,9 @@ campo baixa_campo(
     instrucoes: lista<InstrucaoIr>()
   }
   lista_coloca(campo_ir.blocos, entrada)
-  registra_nome(unidade, campo.nome)
 
   solta contexto := ContextoIr {
+    literais: literais,
     programa: programa,
     programas: programas,
     unidade: unidade,
@@ -131,7 +192,7 @@ campo baixa_campo(
   }
 
   para cada parametro em campo.parametros ::
-    guarda tipo := resolve_tipo(parametro.tipo, campo.genericos, tipos)
+    guarda tipo := resolve_tipo_programa(parametro.tipo, campo.genericos, tipos, programa)
     guarda indice := novo_local(contexto, tipo)
     mapa_coloca(contexto.locais, parametro.nome, indice)
   fecha
@@ -153,7 +214,7 @@ campo baixa_comando(comando: Comando, contexto: ContextoIr) -> Nada ::
     guarda valor := baixa_expressao(comando.valor.valor, contexto)
     solta tipo := TipoDesconhecido
     veja comando.valor.tipo.nome != "" ::
-      vira tipo := resolve_tipo(comando.valor.tipo, lista<Texto>(), contexto.tipos)
+      vira tipo := resolve_tipo_programa(comando.valor.tipo, lista<Texto>(), contexto.tipos, contexto.programa)
     fecha
     guarda local := novo_local(contexto, tipo)
     mapa_coloca(contexto.locais, comando.valor.nome, local)
@@ -382,8 +443,8 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
       veja variante_nome e Algo e lista_tamanho(variante_nome.valor.carga) == 0 ::
         devolve emite_variante_ir(contexto, variante_nome.valor, lista<Expressao>())
       fecha
-      veja campo_executavel_existe(contexto.programas, expressao.valor.nome) ::
-        devolve emite_constante(contexto, ValorTexto(expressao.valor.nome))
+      veja mapa_tem(contexto.efeitos.assinaturas, expressao.valor.nome) ::
+        devolve emite_constante(contexto, ValorTexto(campo_resolvido(contexto.efeitos, contexto.programa, expressao.valor.nome)))
       fecha
     fecha
     devolve local_ou_constante(contexto, expressao.valor.nome)
@@ -448,9 +509,14 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
       lista_coloca(argumentos, baixa_expressao(argumento, contexto))
     fecha
 
-    veja campo_executavel_existe(contexto.programas, nome) ::
+    veja mapa_tem(contexto.efeitos.assinaturas, nome) ::
+      solta ligado := campo_resolvido(contexto.efeitos, contexto.programa, nome)
+      guarda explicito := campo_importado_explicito(contexto.programa, expressao.valor.alvo)
+      veja explicito != "" e mapa_tem(contexto.efeitos.homonimos, nome) ::
+        vira ligado := explicito
+      fecha
       guarda destino := novo_local(contexto, TipoDesconhecido)
-      emite(contexto, IrChama(destino, nome, argumentos))
+      emite(contexto, IrChama(destino, ligado, argumentos))
       devolve destino
     fecha
 
@@ -474,6 +540,17 @@ campo baixa_expressao(expressao: Expressao, contexto: ContextoIr) -> U32 ::
   fecha
 
   veja expressao e ExprAcesso ::
+    veja expressao.valor.base e ExprNome ::
+      veja nao mapa_tem(contexto.locais, expressao.valor.base.valor.nome) ::
+        guarda explicito := campo_importado_explicito(contexto.programa, expressao)
+        veja explicito != "" e mapa_tem(contexto.efeitos.assinaturas, explicito) ::
+          veja mapa_tem(contexto.efeitos.homonimos, expressao.valor.membro) ::
+            devolve emite_constante(contexto, ValorTexto(explicito))
+          fecha
+          devolve emite_constante(contexto, ValorTexto(expressao.valor.membro))
+        fecha
+      fecha
+    fecha
     guarda base := baixa_expressao(expressao.valor.base, contexto)
     guarda membro := emite_constante(contexto, ValorTexto(expressao.valor.membro))
     solta argumentos := lista<U32>()
@@ -533,19 +610,6 @@ campo encontra_variante(programas: Lista<Programa>, nome: Texto) -> Talvez<Varia
   devolve Vazio
 fecha
 
-campo campo_executavel_existe(programas: Lista<Programa>, nome: Texto) -> Bit ::
-  para cada programa em programas ::
-    para cada item em programa.itens ::
-      veja item e ItemCampo ::
-        veja item.valor.nome == nome ::
-          devolve sim
-        fecha
-      fecha
-    fecha
-  fecha
-  devolve nao
-fecha
-
 campo emite_variante_ir(contexto: ContextoIr, variante: Variante, valores: Lista<Expressao>) -> U32 ::
   solta argumentos := lista<U32>()
   lista_coloca(argumentos, emite_constante(contexto, ValorTexto("__tipo")))
@@ -571,7 +635,10 @@ fecha
 
 campo emite_constante(contexto: ContextoIr, valor: ValorIr) -> U32 ::
   guarda destino := novo_local(contexto, tipo_valor_ir(valor))
-  registra_constante(contexto.unidade, "", valor)
+  guarda posicao := U32(lista_tamanho(contexto.unidade.constantes))
+  veja indice_ir_insere(contexto.literais, chave_literal_ir(valor), posicao) ::
+    lista_coloca(contexto.unidade.constantes, ConstanteIr { nome: "", valor: valor })
+  fecha
   emite(contexto, IrConst(destino, valor))
   devolve destino
 fecha

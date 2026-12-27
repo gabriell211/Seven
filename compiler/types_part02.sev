@@ -25,7 +25,7 @@ campo infere_expressao(
       devolve local.valor.tipo
     fecha
 
-    guarda assinatura := mapa_pega(tabela.campos, expressao.valor.nome)
+    guarda assinatura := assinatura_busca(tabela, programa, expressao.valor.nome, expressao.valor.span)
     veja assinatura e Algo ::
       veja lista_tamanho(assinatura.valor.parametros) == 0 e nome_tipo_maiusculo(expressao.valor.nome) ::
         devolve assinatura.valor.retorno
@@ -118,10 +118,23 @@ campo infere_expressao(
     para cada campo em expressao.valor.campos ::
       infere_expressao(campo.valor, locais, programa, simbolos, tabela)
     fecha
-    devolve resolve_tipo(expressao.valor.tipo, lista<Texto>(), tabela)
+    devolve resolve_tipo_programa(expressao.valor.tipo, lista<Texto>(), tabela, programa)
   fecha
 
   veja expressao e ExprAcesso ::
+    veja expressao.valor.base e ExprNome ::
+      veja nao mapa_tem(locais, expressao.valor.base.valor.nome) ::
+        guarda caminho := campo_importado_explicito(programa, expressao)
+        veja caminho != "" ::
+          guarda importada := mapa_pega(tabela.campos, caminho)
+          veja importada e Algo ::
+            devolve TipoCampo(importada.valor.parametros, importada.valor.retorno)
+          fecha
+          reporta_tipo(tabela, "SV-NOME-INEXISTENTE", "campo '" + caminho + "' nao existe", expressao.valor.span)
+          devolve TipoDesconhecido
+        fecha
+      fecha
+    fecha
     guarda base := infere_expressao(expressao.valor.base, locais, programa, simbolos, tabela)
     solta nome_base := ""
     veja base e TipoMolde :: vira nome_base := base.nome fecha
@@ -150,12 +163,52 @@ campo infere_expressao(
   veja expressao e ExprCampo ::
     solta parametros := lista<Tipo>()
     para cada parametro em expressao.valor.parametros ::
-      lista_coloca(parametros, resolve_tipo(parametro.tipo, lista<Texto>(), tabela))
+      lista_coloca(parametros, resolve_tipo_programa(parametro.tipo, lista<Texto>(), tabela, programa))
     fecha
-    devolve TipoCampo(parametros, resolve_tipo(expressao.valor.retorno, lista<Texto>(), tabela))
+    devolve TipoCampo(parametros, resolve_tipo_programa(expressao.valor.retorno, lista<Texto>(), tabela, programa))
   fecha
 
   devolve TipoDesconhecido
+fecha
+
+campo assinatura_busca(tabela: TabelaTipos, programa: Programa, nome: Texto, referencia: Span) -> Talvez<AssinaturaCampo> ::
+  // Somente homonimos ou imports com apelido precisam de resolucao por modulo.
+  veja nao mapa_tem(tabela.homonimos, nome) ::
+    solta restrito := nao
+    para cada uso em programa.usos ::
+      veja uso.apelido != "" :: vira restrito := sim fecha
+    fecha
+    veja nao restrito :: devolve mapa_pega(tabela.campos, nome) fecha
+  fecha
+  veja programa.modulo != "" ::
+    guarda local := mapa_pega(tabela.campos, programa.modulo + "." + nome)
+    veja local e Algo ::
+      devolve local
+    fecha
+  fecha
+
+  solta escolhido := ""
+  solta com_apelido := nao
+  para cada uso em programa.usos ::
+    guarda chave := uso.caminho + "." + nome
+    veja mapa_tem(tabela.campos, chave) ::
+      veja uso.apelido != "" ::
+        vira com_apelido := sim
+      outro ::
+        veja escolhido != "" e escolhido != chave ::
+          reporta_tipo(tabela, "SV-USO-AMBIGUO", "campo '" + nome + "' requer um modulo explicito", referencia)
+          devolve Vazio
+        fecha
+        vira escolhido := chave
+      fecha
+    fecha
+  fecha
+  veja escolhido != "" :: devolve mapa_pega(tabela.campos, escolhido) fecha
+  veja com_apelido ::
+    reporta_tipo(tabela, "SV-NOME-INEXISTENTE", "use o apelido do modulo para acessar '" + nome + "'", referencia)
+    devolve Vazio
+  fecha
+  devolve mapa_pega(tabela.campos, nome)
 fecha
 
 campo chamada_intrinseca(nome: Texto) -> Bit ::

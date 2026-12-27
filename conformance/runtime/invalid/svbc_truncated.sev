@@ -1,0 +1,14 @@
+modulo conformance.runtime.invalid.svbc_truncated
+
+usa seven.runtime.svbc.decoder
+
+campo inicio() -> Num ::
+  guarda dados := texto_bytes("SVBC")
+  guarda incompleto := svbc_decodifica(dados)
+  veja incompleto e Valor :: devolve 1 fecha
+  bytes_coloca_u32(dados, 1)
+  bytes_coloca_u32(dados, 99999999)
+  guarda nomes := svbc_decodifica(dados)
+  veja nomes e Valor :: devolve 2 fecha
+  devolve 0
+fecha

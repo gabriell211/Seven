@@ -36,7 +36,9 @@ fecha
 
 molde TabelaTipos ::
   tipos: Mapa<Texto, Tipo>
+  declarados: Mapa<Texto, Tipo>
   campos: Mapa<Texto, AssinaturaCampo>
+  homonimos: Mapa<Texto, Bit>
   membros: Mapa<Texto, Tipo>
   diagnosticos: Lista<Diagnostico>
 fecha
@@ -46,6 +48,10 @@ campo mede_tipos(programas: Lista<Programa>, simbolos: TabelaSimbolos) -> Tabela
 
   para cada programa em programas ::
     registra_declaracoes(programa, tabela)
+  fecha
+
+  para cada programa em programas ::
+    registra_membros(programa, tabela)
   fecha
 
   para cada programa em programas ::
@@ -62,7 +68,9 @@ fecha
 campo tabela_tipos_base() -> TabelaTipos ::
   solta tabela := TabelaTipos {
     tipos: mapa<Texto, Tipo>(),
+    declarados: mapa<Texto, Tipo>(),
     campos: mapa<Texto, AssinaturaCampo>(),
+    homonimos: mapa<Texto, Bit>(),
     membros: mapa<Texto, Tipo>(),
     diagnosticos: lista<Diagnostico>()
   }
@@ -98,15 +106,22 @@ campo tipos_primitivos() -> Lista<Texto> ::
   devolve nomes
 fecha
 
+campo chave_tipo_declarado(modulo: Texto, nome: Texto) -> Texto ::
+  veja modulo == "" :: devolve nome fecha
+  devolve modulo + "." + nome
+fecha
+
 campo registra_declaracoes(programa: Programa, tabela: TabelaTipos) -> Nada ::
   para cada item em programa.itens ::
     veja item e ItemMolde ::
-      registra_tipo_nome(tabela, item.valor.nome, TipoMolde(item.valor.nome), item.valor.span)
+      guarda chave := chave_tipo_declarado(programa.modulo, item.valor.nome)
+      registra_tipo_nome(tabela, item.valor.nome, chave, TipoMolde(chave), item.valor.span)
       registra_genericos(item.valor.genericos, tabela)
     fecha
 
     veja item e ItemSelo ::
-      registra_tipo_nome(tabela, item.valor.nome, TipoSelo(item.valor.nome), item.valor.span)
+      guarda chave := chave_tipo_declarado(programa.modulo, item.valor.nome)
+      registra_tipo_nome(tabela, item.valor.nome, chave, TipoSelo(chave), item.valor.span)
       registra_genericos(item.valor.genericos, tabela)
     fecha
 
@@ -115,14 +130,20 @@ campo registra_declaracoes(programa: Programa, tabela: TabelaTipos) -> Nada ::
     fecha
   fecha
 
+fecha
+
+campo registra_membros(programa: Programa, tabela: TabelaTipos) -> Nada ::
   para cada item em programa.itens ::
     veja item e ItemMolde ::
+      guarda molde_nome := chave_tipo_declarado(programa.modulo, item.valor.nome)
       para cada membro em item.valor.membros ::
-        guarda chave := item.valor.nome + "." + membro.nome
+        guarda chave := molde_nome + "." + membro.nome
+        guarda resolvido := resolve_tipo_programa(membro.tipo, item.valor.genericos, tabela, programa)
+
         veja mapa_tem(tabela.membros, chave) ::
-          reporta_tipo(tabela, "SV-TIPO-MEMBRO-DUPLICADO", "membro '" + membro.nome + "' esta duplicado", membro.span)
+          reporta_tipo(tabela, "SV-TIPO-MEMBRO-DUPLICADO", "membro '" + chave + "' esta duplicado", membro.span)
         outro ::
-          mapa_coloca(tabela.membros, chave, resolve_tipo(membro.tipo, item.valor.genericos, tabela))
+          mapa_coloca(tabela.membros, chave, resolvido)
         fecha
       fecha
     fecha
@@ -137,34 +158,50 @@ campo registra_genericos(genericos: Lista<Texto>, tabela: TabelaTipos) -> Nada :
   fecha
 fecha
 
-campo registra_tipo_nome(tabela: TabelaTipos, nome: Texto, tipo: Tipo, local: Span) -> Nada ::
-  veja mapa_tem(tabela.tipos, nome) ::
-    reporta_tipo(tabela, "SV-TIPO-DUPLICADO", "tipo '" + nome + "' ja existe", local)
+campo registra_tipo_nome(tabela: TabelaTipos, nome: Texto, chave: Texto, tipo: Tipo, local: Span) -> Nada ::
+  veja mapa_tem(tabela.declarados, chave) ::
+    reporta_tipo(tabela, "SV-TIPO-DUPLICADO", "tipo '" + chave + "' ja existe", local)
+    devolve nulo
+  fecha
+
+  // Um nome curto compartilhado precisa do contexto do modulo no ponto de uso.
+  guarda anterior := mapa_pega(tabela.tipos, nome)
+  veja anterior e Algo ::
+    veja anterior.valor e TipoBase ::
+      reporta_tipo(tabela, "SV-TIPO-DUPLICADO", "tipo '" + nome + "' ja existe", local)
+      devolve nulo
+    fecha
+    veja anterior.valor == TipoNada ::
+      reporta_tipo(tabela, "SV-TIPO-DUPLICADO", "tipo '" + nome + "' ja existe", local)
+      devolve nulo
+    fecha
+    mapa_coloca(tabela.tipos, nome, TipoDesconhecido)
   outro ::
     mapa_coloca(tabela.tipos, nome, tipo)
   fecha
+  mapa_coloca(tabela.declarados, chave, tipo)
 fecha
 
 campo registra_assinaturas(programa: Programa, tabela: TabelaTipos) -> Nada ::
   para cada item em programa.itens ::
     veja item e ItemCampo ::
-      registra_campo(item.valor.nome, item.valor.parametros, item.valor.retorno, item.valor.efeitos, item.valor.genericos, item.valor.span, tabela)
+      registra_campo(programa, item.valor.nome, item.valor.parametros, item.valor.retorno, item.valor.efeitos, item.valor.genericos, item.valor.span, tabela)
     fecha
 
     veja item e ItemExterno ::
-      registra_campo(item.valor.nome, item.valor.parametros, item.valor.retorno, lista<Texto>(), lista<Texto>(), item.valor.span, tabela)
+      registra_campo(programa, item.valor.nome, item.valor.parametros, item.valor.retorno, lista<Texto>(), lista<Texto>(), item.valor.span, tabela)
     fecha
 
     veja item e ItemSelo ::
       para cada variante em item.valor.variantes ::
         solta parametros := lista<Tipo>()
         para cada carga em variante.carga ::
-          lista_coloca(parametros, resolve_tipo(carga.tipo, item.valor.genericos, tabela))
+          lista_coloca(parametros, resolve_tipo_programa(carga.tipo, item.valor.genericos, tabela, programa))
         fecha
-        registra_assinatura(tabela, AssinaturaCampo {
+        registra_assinatura(tabela, programa.modulo, AssinaturaCampo {
           nome: variante.nome,
           parametros: parametros,
-          retorno: TipoSelo(item.valor.nome),
+          retorno: TipoSelo(chave_tipo_declarado(programa.modulo, item.valor.nome)),
           efeitos: lista<Texto>(),
           span: variante.span
         })
@@ -174,6 +211,7 @@ campo registra_assinaturas(programa: Programa, tabela: TabelaTipos) -> Nada ::
 fecha
 
 campo registra_campo(
+  programa: Programa,
   nome: Texto,
   parametros_sintaxe: Lista<Parametro>,
   retorno_sintaxe: TipoSintaxe,
@@ -184,23 +222,37 @@ campo registra_campo(
 ) -> Nada ::
   solta parametros := lista<Tipo>()
   para cada parametro em parametros_sintaxe ::
-    lista_coloca(parametros, resolve_tipo(parametro.tipo, genericos, tabela))
+    lista_coloca(parametros, resolve_tipo_programa(parametro.tipo, genericos, tabela, programa))
   fecha
 
-  registra_assinatura(tabela, AssinaturaCampo {
+  registra_assinatura(tabela, programa.modulo, AssinaturaCampo {
     nome: nome,
     parametros: parametros,
-    retorno: resolve_tipo(retorno_sintaxe, genericos, tabela),
+    retorno: resolve_tipo_programa(retorno_sintaxe, genericos, tabela, programa),
     efeitos: efeitos,
     span: local
   })
 fecha
 
-campo registra_assinatura(tabela: TabelaTipos, assinatura: AssinaturaCampo) -> Nada ::
-  veja mapa_tem(tabela.campos, assinatura.nome) ::
-    reporta_tipo(tabela, "SV-TIPO-CAMPO-DUPLICADO", "campo '" + assinatura.nome + "' ja possui assinatura", assinatura.span)
-  outro ::
-    mapa_coloca(tabela.campos, assinatura.nome, assinatura)
+campo registra_assinatura(tabela: TabelaTipos, modulo: Texto, assinatura: AssinaturaCampo) -> Nada ::
+  solta chave := assinatura.nome
+  veja modulo != "" ::
+    vira chave := modulo + "." + assinatura.nome
+  fecha
+
+  veja mapa_tem(tabela.campos, chave) ::
+    reporta_tipo(tabela, "SV-TIPO-CAMPO-DUPLICADO", "campo '" + chave + "' ja possui assinatura", assinatura.span)
+    devolve nulo
+  fecha
+
+  mapa_coloca(tabela.campos, chave, assinatura)
+
+  veja chave != assinatura.nome ::
+    veja mapa_tem(tabela.campos, assinatura.nome) ::
+      mapa_coloca(tabela.homonimos, assinatura.nome, sim)
+    outro ::
+      mapa_coloca(tabela.campos, assinatura.nome, assinatura)
+    fecha
   fecha
 fecha
 
@@ -211,7 +263,7 @@ campo confere_programa(programa: Programa, simbolos: TabelaSimbolos, tabela: Tab
     fecha
 
     veja item e ItemConst ::
-      guarda esperado := resolve_tipo(item.valor.tipo, lista<Texto>(), tabela)
+      guarda esperado := resolve_tipo_programa(item.valor.tipo, lista<Texto>(), tabela, programa)
       guarda recebido := infere_expressao(item.valor.valor, mapa<Texto, VinculoTipo>(), programa, simbolos, tabela)
       exige_compativel(tabela, esperado, recebido, item.valor.span, "constante " + item.valor.nome)
     fecha
